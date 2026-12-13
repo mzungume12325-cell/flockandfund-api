@@ -822,6 +822,8 @@ export class UserController extends MembershipBaseController {
   @httpDelete("/")
   public async Delete(req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {
+      // Flock & Fund: refuse anonymous calls. Without a login au.id is undefined, which deleted nothing but answered 200.
+      if (!au?.id) return this.json({ errors: ["Sign in to delete your account."] }, 401);
       const soleAdminChurchIds = await this.repos.roleMember.loadSoleDomainAdminChurchIds(au.id);
       if (soleAdminChurchIds.length > 0) {
         const churches = await this.repos.church.loadByIds(soleAdminChurchIds);
