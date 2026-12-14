@@ -66,6 +66,9 @@ export class StripeGatewayProvider implements IGatewayProvider {
       return { action: "donation", status: eventType === "payment_intent.processing" ? "pending" : "complete" };
     }
     if (eventType === "invoice.payment_failed") return { action: "donation", status: "failed" };
+    // Flock & Fund: a bank (ACH) gift is recorded as pending while it settles; when the bank returns it,
+    // this marks that gift failed. It never creates a gift (see DonateController).
+    if (eventType === "payment_intent.payment_failed") return { action: "donation", status: "failed" };
     // A lost dispute takes the money back like a refund; verifyWebhookSignature drops won/other closes.
     if (eventType === "charge.refunded" || eventType === "charge.dispute.closed") return { action: "donation", status: "refunded" };
     if (eventType === "customer.subscription.deleted") return { action: "cancel-subscription" };
@@ -108,6 +111,8 @@ export class StripeGatewayProvider implements IGatewayProvider {
         shouldProcess = false;
       }
       if (stripeEvent.type === "charge.dispute.closed" && eventData.status !== "lost") shouldProcess = false;
+      // Flock & Fund: a monthly payment that fails is handled by invoice.payment_failed.
+      if (stripeEvent.type === "payment_intent.payment_failed" && (eventData.invoice || subscriptionEvent)) shouldProcess = false;
 
       return {
         success: true,

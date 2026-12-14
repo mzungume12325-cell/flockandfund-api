@@ -373,6 +373,17 @@ async function decide(trx: Trx, ctx: {
     }
     if (!charge.donationId) return unassigned(`${what} of charge ${row.chargeId}, which has no giving record: assign it`);
     const giftEntry = await giftEntryId(trx, ctx.churchId, charge.donationId);
+    if (!giftEntry && (row.reportingCategory === "charge_failure" || row.type === "payment_failure_refund")) {
+      // A bank (ACH) payment the bank returned while it was still settling: its gift was pending, so it
+      // never reached the books and never will. Only Stripe's fee for the return posts. (A gift already on
+      // the books has an entry, and is taken back by the normal path below.)
+      const fee = Number(row.feeCents);
+      const lines: LineInput[] = fee ? [
+        { accountId: a.processing, fundId: general, amountCents: fee, memo: "Stripe fee for a returned bank payment" },
+        { accountId: a.stripe, fundId: general, amountCents: -fee, memo: "Fees taken by Stripe" },
+      ] : [];
+      return { basis: "gift", lines, memo: `Bank payment returned: gift ${charge.donationId} was never given (${row.chargeId})`, problem: null, donationId: charge.donationId };
+    }
     if (!giftEntry) {
       // A gift from before go-live is in the opening balances and never posts: nothing to wait for.
       if (charge.status === "before_go_live") return unassigned(`${what} of giving record ${charge.donationId}, from before go-live (it is in the opening balances): assign it`);

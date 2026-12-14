@@ -231,6 +231,9 @@ export class DonateController extends GivingBaseController {
                 // Create a new pending donation for ACH payments awaiting settlement
                 await GatewayService.logDonation(gateway, churchId, webhookResult.eventData, this.repos, "pending");
               }
+            } else if (donationStatus === "failed" && webhookResult.eventType === "payment_intent.payment_failed" && existingDonation?.status !== "pending") {
+              // Flock & Fund: only a bank gift still settling (pending) becomes failed. A declined card was never
+              // recorded, and a completed gift is taken back by a refund or dispute, never by this event.
             } else if (existingDonation && transactionId) {
               // Move the existing pending/failed donation to the status this event reports.
               await GatewayService.updateDonationStatus(gateway, churchId, transactionId, donationStatus, this.repos);
@@ -653,7 +656,9 @@ export class DonateController extends GivingBaseController {
             return this.json({ error: "Gateway not found" }, 404);
           }
 
-          calculatedFee = await GatewayService.calculateFees(gateway, amount, churchId, currencyToUse);
+          // Flock & Fund: say which way the giver pays, so a bank gift is quoted the bank rate, not the card rate.
+          const paymentType = type === "ach" || type === "bank" ? "bank" : type === "card" || type === "creditCard" ? "card" : undefined;
+          calculatedFee = await GatewayService.calculateFees(gateway, amount, churchId, currencyToUse, paymentType);
           gatewayProvider = gateway.provider;
         } else {
           // Legacy type-based calculation for backward compatibility.

@@ -23,6 +23,11 @@ describe("StripeGatewayProvider failed recurring payments", () => {
       assert.deepEqual(provider.classifyWebhookEvent("invoice.payment_failed"), { action: "donation", status: "failed" });
     });
 
+    it("classifies a failed PaymentIntent (a returned bank gift) as failed; the controller only applies it to a pending gift", () => {
+      assert.deepEqual(provider.classifyWebhookEvent("payment_intent.payment_failed"), { action: "donation", status: "failed" });
+      assert.deepEqual(provider.classifyWebhookEvent("payment_intent.processing"), { action: "donation", status: "pending" });
+    });
+
     it("still classifies invoice.paid as complete so a failed row can be promoted", () => {
       assert.deepEqual(provider.classifyWebhookEvent("invoice.paid"), { action: "donation", status: "complete" });
     });
