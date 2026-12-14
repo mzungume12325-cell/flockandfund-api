@@ -8,6 +8,7 @@ import { setAccountingPoolsForTests } from "../AccountingDb.js";
 import { allowed, createAccountingRouter, errorReply, ROUTES, safeError, whoIs } from "../AccountingRouter.js";
 import { entrySize, monthEnd, spreadYear } from "../AccountingService.js";
 import { LedgerError } from "../core/errors.js";
+import { nightlyDue } from "../AccountingJobs.js";
 import { setupChurch } from "../core/setup/setupChurch.js";
 import { addGift, createTestDbs, id, mysqlReachable, type TestDbs } from "./testDb.js";
 
@@ -459,6 +460,13 @@ describe("accounting router rules (no database)", () => {
     assert.equal(odd.reduce((a, b) => a + b, 0), 100000);
     assert.deepEqual([odd[0], odd[11]], [8333, 8337]);
     assert.deepEqual(spreadYear(0), Array(12).fill(0));
+  });
+
+  it("the nightly job runs once a day, after 9 in the morning UTC", () => {
+    assert.equal(nightlyDue(new Date("2026-12-14T08:59:00Z"), null), false);
+    assert.equal(nightlyDue(new Date("2026-12-14T09:00:00Z"), null), true);
+    assert.equal(nightlyDue(new Date("2026-12-14T15:00:00Z"), "2026-12-14"), false);
+    assert.equal(nightlyDue(new Date("2026-12-15T09:30:00Z"), "2026-12-14"), true);
   });
 
   it("month ends", () => {

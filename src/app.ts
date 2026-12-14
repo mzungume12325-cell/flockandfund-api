@@ -8,6 +8,7 @@ import { Environment } from "./shared/helpers/Environment.js";
 import { CustomAuthProvider } from "./shared/infrastructure/CustomAuthProvider.js";
 import { RepoManager } from "./shared/infrastructure/RepoManager.js";
 import cors from "cors";
+import { originAllowed, parseOrigins } from "./corsPolicy.js";
 import fileUpload from "express-fileupload";
 import { configureModuleRoutes, moduleRoutingLogger } from "./routes.js";
 import { isPublicDiskFilePath } from "./modules/content/helpers/PublicFileAccess.js";
@@ -35,10 +36,16 @@ export const createApp = async () => {
       res.setHeader("X-Content-Type-Options", "nosniff");
       next();
     });
-    app.use(cors());
+    // Flock & Fund: with CORS_ORIGINS set, only those websites may call from a browser (see corsPolicy.ts).
+    const allowedOrigins = parseOrigins(process.env.CORS_ORIGINS);
+    app.use(allowedOrigins ? cors({ origin: (origin, done) => done(null, originAllowed(origin, allowedOrigins)) }) : cors());
 
-    app.options("*", (_req, res) => {
-      res.header("Access-Control-Allow-Origin", "*");
+    app.options("*", (req, res) => {
+      if (allowedOrigins) {
+        if (!originAllowed(req.headers.origin, allowedOrigins)) { res.sendStatus(403); return; }
+        res.header("Access-Control-Allow-Origin", req.headers.origin ?? "*");
+        res.header("Vary", "Origin");
+      } else res.header("Access-Control-Allow-Origin", "*");
       res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
       res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Batch-Id");
       res.sendStatus(200);
@@ -94,8 +101,10 @@ export const createApp = async () => {
         express.raw({ type: "application/json" })
       );
 
-      app.use(express.json({ limit: "50mb" }));
-      app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+      // Flock & Fund: JSON_BODY_LIMIT lowers how much one request may send (stock B1 allows 50 MB).
+      const bodyLimit = process.env.JSON_BODY_LIMIT || "50mb";
+      app.use(express.json({ limit: bodyLimit }));
+      app.use(express.urlencoded({ extended: true, limit: bodyLimit }));
     }
 
     // Only the disk-store commons upload reads req.files; everywhere else multipart would just fill /tmp.
