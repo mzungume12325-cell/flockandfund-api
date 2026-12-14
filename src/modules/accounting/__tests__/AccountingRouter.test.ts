@@ -150,9 +150,17 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
     await addGift(dbs.b1, { churchId: other, date: "2026-10-04", splits: [{ fundId: b1General, amount: 999 }] });
 
     assert.equal((await call("POST", "/gifts/refresh", token(grace, "view"))).status, 403);
-    const refreshed = await ok("POST", "/gifts/refresh", treasurer);
-    assert.equal(refreshed.posted, 2);
-    assert.equal(refreshed.failed, 0);
+    // Nothing reaches the books until the church has chosen its start day.
+    const early = await call("POST", "/gifts/refresh", treasurer);
+    assert.equal(early.body.error.code, "START_DAY_NEEDED");
+    assert.equal((await ok("GET", "/status", treasurer)).openingDone, false);
+    await addGift(dbs.b1, { churchId: grace, date: "2026-09-27", splits: [{ fundId: b1General, amount: 40 }] }); // before the start day: stays out
+    const started = await ok("POST", "/start", treasurer, { startDate: "2026-10-01" });
+    assert.equal(started.openingDone, true);
+    assert.equal(started.settings.cutoverDate, "2026-09-30");
+    assert.equal(started.gifts.failed, 0);
+    assert.equal((await call("POST", "/start", treasurer, { startDate: "2026-11-01" })).body.error.code, "ALREADY_OPENED");
+    await ok("POST", "/gifts/refresh", treasurer);
 
     const waiting = await ok("GET", "/deposits/waiting", treasurer);
     assert.equal(waiting.batches.length, 1);
@@ -220,8 +228,14 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
   it("another church can't see or touch any of it", async () => {
     const stranger = token(other, "close");
     await ok("POST", "/setup", stranger, {});
+    await ok("POST", "/start", stranger, { startDate: "2026-10-01" });
     assert.deepEqual((await ok("GET", "/deposits", stranger)), []);
-    assert.equal((await ok("GET", "/home", stranger)).recent.length, 0);
+    // Each church sees its own entries only (the other church has one gift of its own).
+    const theirs = (await ok("GET", "/entries", stranger)).map((e: { id: string }) => e.id);
+    const ours = (await ok("GET", "/entries", treasurer)).map((e: { id: string }) => e.id);
+    assert.equal(theirs.length, 1);
+    assert.ok(ours.length >= 3);
+    assert.deepEqual(theirs.filter((x: string) => ours.includes(x)), []);
     assert.equal((await call("GET", `/bank/accounts/${bankAccountId}/lines`, stranger)).status, 404);
     const deposits = await ok("GET", "/deposits", treasurer);
     const stolen = await call("POST", `/deposits/${deposits[0].id}/void`, stranger, { reason: "not mine" });

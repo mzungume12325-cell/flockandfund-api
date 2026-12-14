@@ -5,7 +5,7 @@ import { B1GivingSource } from "./B1GivingSource.js";
 import { LedgerError } from "./core/errors.js";
 import { setupChurch } from "./core/setup/setupChurch.js";
 import { createAccount, createFund, linkGivingFund, updateAccount, updateFund } from "./core/setup/fundsAndAccounts.js";
-import { postOpeningBalances, type OpeningInput } from "./core/opening/openingBalances.js";
+import { postOpeningBalances, startWithoutBalances, type OpeningInput } from "./core/opening/openingBalances.js";
 import { recordDeposit, voidDeposit, type DepositInput } from "./core/money/deposits.js";
 import { recordMoneyOut, voidMoneyOut, type MoneyOutInput } from "./core/money/moneyOut.js";
 import { recordTransfer, type TransferInput } from "./core/money/transfers.js";
@@ -133,11 +133,24 @@ export const editAccount = (ctx: Ctx, accountId: string, b: Record<string, unkno
 export const opening = (ctx: Ctx, b: Record<string, unknown>) => postOpeningBalances(ctx.db, { ...(b as unknown as OpeningInput), churchId: ctx.churchId, postedBy: ctx.who })
   .then((r) => ({ entryNumber: r.posted.entry.entryNumber, items: r.items.length }));
 
+/**
+ * The start day, chosen once: either "we had no books before" (a date, every balance zero) or the
+ * balances the church had on the day before. Gifts only start reaching the books after this, so
+ * history from before the start day never mixes with opening balances.
+ */
+export async function start(ctx: Ctx, b: Record<string, unknown>) {
+  if (Array.isArray(b.balances) && b.balances.length) await opening(ctx, b);
+  else await startWithoutBalances(ctx.db, { churchId: ctx.churchId, startDate: str(b.startDate) ?? "", doneBy: ctx.who });
+  const gifts = ctx.giving ? await refreshGifts(ctx, { full: true }) : { posted: 0, failed: 0 };
+  return { ...(await status(ctx)), gifts };
+}
+
 // ---------- gifts from B1 ----------
 
 /** Bring the books up to date with B1's gifts: queue what's new or changed, then post it. */
 export async function refreshGifts(ctx: Ctx, opts: { full?: boolean } = {}) {
-  await settingsOf(ctx);
+  const s = await settingsOf(ctx);
+  if (!s.cutoverDate) fail("START_DAY_NEEDED", "choose the church's start day first: gifts reach the books from that day on");
   const src = source(ctx);
   if (opts.full) await sweepAll(ctx.db, src, ctx.churchId);
   else await sweepRecent(ctx.db, src, ctx.churchId, new Date(Date.now() - 3 * 86_400_000).toISOString());
@@ -422,8 +435,9 @@ export async function entry(ctx: Ctx, entryId: string) {
   return { entry: e, lines: lines.map((l) => ({ ...l, amountCents: Number(l.amountCents) })) };
 }
 
-/** Churches with accounting on, for the background jobs. */
+/** Churches with accounting on and started, for the background jobs. */
 export async function churchesWithAccounting(db: Kysely<AccountingDatabase>): Promise<string[]> {
-  return (await db.selectFrom("acctSettings").select("churchId").execute()).map((r) => r.churchId);
+  // Only churches that have chosen their start day: before that, nothing may post.
+  return (await db.selectFrom("acctSettings").select("churchId").where("cutoverDate", "is not", null).execute()).map((r) => r.churchId);
 }
 
