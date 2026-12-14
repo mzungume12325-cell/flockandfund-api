@@ -50,6 +50,7 @@ export const ROUTES: Route[] = [
   ["get", "/money-out", "view", (c) => svc.moneyOutList(c)],
   ["post", "/money-out", "edit", (c, r) => svc.moneyOut(c, r.body)],
   ["post", "/money-out/:id/void", "close", (c, r) => svc.undoMoneyOut(c, r.params.id, r.body)],
+  ["get", "/transfers", "view", (c) => svc.transferList(c)],
   ["post", "/transfers", "edit", (c, r) => svc.transfer(c, r.body)],
   ["post", "/payees", "edit", (c, r) => svc.addPayee(c, r.body)],
   ["post", "/payees/:id", "edit", (c, r) => svc.editPayee(c, r.params.id, r.body)],

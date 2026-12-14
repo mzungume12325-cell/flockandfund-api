@@ -6,7 +6,7 @@ import express from "express";
 import type { AuthenticatedUser } from "@churchapps/apihelper";
 import { setAccountingPoolsForTests } from "../AccountingDb.js";
 import { allowed, createAccountingRouter, errorReply, ROUTES, safeError, whoIs } from "../AccountingRouter.js";
-import { monthEnd } from "../AccountingService.js";
+import { entrySize, monthEnd } from "../AccountingService.js";
 import { LedgerError } from "../core/errors.js";
 import { addGift, createTestDbs, id, mysqlReachable, type TestDbs } from "./testDb.js";
 
@@ -240,6 +240,20 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
     assert.equal((await ok("GET", "/home", treasurer)).money.find((m: { code: string }) => m.code === "1000").balanceCents, 31350);
   });
 
+  it("lists the money moved between funds, and sizes the entry once", async () => {
+    const chart = await ok("GET", "/chart", treasurer);
+    const general = (await ok("GET", "/status", treasurer)).settings.generalFundId;
+    const bank = chart.bankAccounts[0].accountId;
+    const other = chart.funds.find((f: { id: string; restriction: string; active: number }) => f.id !== general && f.restriction === "without_donor");
+    if (!other) return;
+    assert.equal((await call("POST", "/transfers", token(grace, "view"), {})).status, 403);
+    await ok("POST", "/transfers", treasurer, { movedOn: "2026-10-20", fromAccountId: bank, fromFundId: general, toAccountId: bank, toFundId: other.id, amountCents: 2500, reason: "Camp" });
+    const moved = await ok("GET", "/transfers", token(grace, "view"));
+    assert.deepEqual([moved.length, Number(moved[0].amountCents), moved[0].toFund, moved[0].reason], [1, 2500, other.name, "Camp"]);
+    assert.equal((await ok("GET", "/entries?limit=1", treasurer))[0].amountCents, 2500);
+    await ok("POST", "/transfers", treasurer, { movedOn: "2026-10-20", fromAccountId: bank, fromFundId: other.id, toAccountId: bank, toFundId: general, amountCents: 2500, reason: "Moved back" });
+  });
+
   it("another church can't see or touch any of it", async () => {
     const stranger = token(other, "close");
     await ok("POST", "/setup", stranger, {});
@@ -371,6 +385,14 @@ describe("accounting router rules (no database)", () => {
       const res = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/accounting/status`);
       assert.equal(res.status, 401);
     } finally { await new Promise((r) => s.close(r)); }
+  });
+
+  it("an entry's size is the money that moved, once", () => {
+    const l = (amountCents: number, accountType: string) => ({ amountCents, accountType });
+    assert.equal(entrySize([l(5000, "net_assets"), l(-5000, "asset"), l(5000, "asset"), l(-5000, "net_assets")]), 5000, "a move between funds");
+    assert.equal(entrySize([l(1200, "expense"), l(-1200, "asset")]), 1200, "a payment");
+    assert.equal(entrySize([l(81200, "asset"), l(50000, "asset"), l(-131200, "income")]), 131200, "a deposit in two funds");
+    assert.equal(entrySize([l(300, "net_assets"), l(-300, "net_assets")]), 300, "a release touches no bank account");
   });
 
   it("month ends", () => {

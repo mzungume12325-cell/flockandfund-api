@@ -193,6 +193,13 @@ async function accountBalances(ctx: Ctx) {
   return new Map(rows.map((r) => [r.accountId, Number(r.s)]));
 }
 
+/** How much money an entry moved. A move between funds has four lines but moves its amount once. */
+export function entrySize(lines: { amountCents: number; accountType: string }[]): number {
+  const money = lines.filter((l) => l.accountType === "asset" || l.accountType === "liability");
+  const sum = (list: typeof lines, sign: 1 | -1) => list.reduce((n, l) => n + Math.max(0, sign * Number(l.amountCents)), 0);
+  return sum(money, 1) || sum(money, -1) || sum(lines, 1);
+}
+
 export async function recentEntries(ctx: Ctx, limit = 15) {
   const n = Math.min(200, Math.max(1, Math.floor(Number(limit)) || 15));
   const entries = await ctx.db.selectFrom("acctJournalEntries")
@@ -201,14 +208,15 @@ export async function recentEntries(ctx: Ctx, limit = 15) {
     ])
     .where("churchId", "=", ctx.churchId).orderBy("entryNumber", "desc").limit(n).execute();
   if (!entries.length) return [];
-  const lines = await ctx.db.selectFrom("acctJournalLines as l").innerJoin("acctFunds as f", "f.id", "l.fundId")
-    .select(["l.entryId", "l.amountCents", "f.name as fundName"]).where("l.churchId", "=", ctx.churchId).where("l.entryId", "in", entries.map((e) => e.id)).execute();
+  const lines = await ctx.db.selectFrom("acctJournalLines as l").innerJoin("acctFunds as f", "f.id", "l.fundId").innerJoin("acctAccounts as a", "a.id", "l.accountId")
+    .select(["l.entryId", "l.amountCents", "f.name as fundName", "a.type as accountType"]).where("l.churchId", "=", ctx.churchId).where("l.entryId", "in", entries.map((e) => e.id)).execute();
   return entries.map((e) => {
     const mine = lines.filter((l) => l.entryId === e.id);
     return {
       ...e,
-      // An entry's size is its debit side: the lines always sum to zero.
-      amountCents: mine.reduce((sum, l) => sum + Math.max(0, Number(l.amountCents)), 0),
+      // An entry's size is the money that moved: what went into (or, failing that, out of) bank, cash and card
+      // accounts. Only an entry that touches none of them falls back to its debit side.
+      amountCents: entrySize(mine),
       funds: [...new Set(mine.map((l) => l.fundName))].sort()
     };
   });
@@ -367,6 +375,16 @@ export const moneyOut = (ctx: Ctx, b: Record<string, unknown>) => recordMoneyOut
   .then((r) => ({ id: r.moneyOut.id, totalCents: Number(r.moneyOut.totalCents), entryNumber: r.posted.entry.entryNumber, alreadyRecorded: r.alreadyRecorded, warnings: r.warnings }));
 
 export const undoMoneyOut = (ctx: Ctx, id: string, b: Record<string, unknown>) => voidMoneyOut(ctx.db, { churchId: ctx.churchId, id, reason: str(b.reason) ?? "", voidOn: str(b.voidOn), voidedBy: ctx.who }).then(() => ({}));
+
+export async function transferList(ctx: Ctx) {
+  return ctx.db.selectFrom("acctTransfers as t")
+    .innerJoin("acctAccounts as fa", "fa.id", "t.fromAccountId").innerJoin("acctAccounts as ta", "ta.id", "t.toAccountId")
+    .innerJoin("acctFunds as ff", "ff.id", "t.fromFundId").innerJoin("acctFunds as tf", "tf.id", "t.toFundId")
+    .select([
+      "t.id", "t.movedOn", "t.amountCents", "t.reason", "fa.name as fromAccount", "ta.name as toAccount", "ff.name as fromFund", "tf.name as toFund"
+    ])
+    .where("t.churchId", "=", ctx.churchId).orderBy("t.movedOn", "desc").orderBy("t.createdAt", "desc").limit(100).execute();
+}
 
 export const transfer = (ctx: Ctx, b: Record<string, unknown>) => recordTransfer(ctx.db, { ...(b as unknown as TransferInput), churchId: ctx.churchId, createdBy: ctx.who })
   .then((r) => ({ id: r.transfer.id, entryNumber: r.posted.entry.entryNumber, alreadyRecorded: r.alreadyRecorded }));
