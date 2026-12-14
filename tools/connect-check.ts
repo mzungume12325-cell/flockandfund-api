@@ -80,6 +80,11 @@ async function deliverUntil(type: string, seconds = 40) {
   }
   throw new Error(`no ${type} event within ${seconds}s (saw: ${seen.join(", ") || "none"})`);
 }
+/** The church's online giving this UTC month, in cents, counted the way the server counts it for the fee band. */
+const monthToDateCents = async () => {
+  const [rows] = await giving.execute("SELECT COALESCE(SUM(amount),0) AS total FROM donations WHERE churchId = ? AND donationDate >= DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-01') AND transactionId IS NOT NULL AND transactionId <> '' AND COALESCE(status,'complete') NOT IN ('failed','refunded')", [churchId]);
+  return Math.round(Number((rows as any[])[0].total) * 100);
+};
 const stripeBooks = async () => { await api("POST", "/accounting/gifts/refresh", {}); await api("POST", "/accounting/stripe/sync", {}); return api("GET", "/accounting/stripe"); };
 
 let churchId = "";
@@ -128,8 +133,7 @@ try {
   });
 
   await step("Cover the Fees is sized so the church gets the whole $100", async () => {
-    const [rows] = await giving.execute("SELECT COALESCE(SUM(amount),0) AS total FROM donations WHERE churchId = ? AND donationDate >= DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-01') AND transactionId IS NOT NULL AND transactionId <> '' AND COALESCE(status,'complete') NOT IN ('failed','refunded')", [churchId]);
-    const monthToDate = Math.round(Number((rows as any[])[0].total) * 100);
+    const monthToDate = await monthToDateCents();
     const fee = await api("POST", `/giving/donate/fee?churchId=${churchId}`, { provider: "stripe", amount: 100 }, true);
     chargeCents = 10_000 + Math.round(fee.calculatedFee * 100);
     expectedFee = platformFeeCents(chargeCents, monthToDate, "card");
@@ -234,7 +238,8 @@ try {
 
   await step("a later month of a monthly gift gets the banded, capped fee before Stripe charges it", async () => {
     // Stripe's test clock lets a month pass in seconds. $950 a month: the flat share a new monthly gift starts with
-    // is 0.52% ($4.94, kept under the $5 cap); the real fee for a later month is 0.55% capped at $5.00.
+    // is 0.52% ($4.94, kept under the $5 cap); a later month gets the banded fee on the church's giving so far this
+    // month, capped at $5.00 (the capped $5.00 while the month is under $10,000; less once repeated runs pass that).
     const now = Math.floor(Date.now() / 1000);
     const clock = await stripe.testHelpers.testClocks.create({ frozen_time: now, name: "connect-check" }, onChurch);
     const ready = async () => { for (let i = 0; i < 60; i++) { if ((await stripe.testHelpers.testClocks.retrieve(clock.id, onChurch)).status === "ready") return; await sleep(2000); } throw new Error("the test clock never finished advancing"); };
@@ -259,14 +264,15 @@ try {
       const drafts = await stripe.invoices.list({ subscription: sub.id, status: "draft", limit: 1 }, onChurch);
       assert.equal(drafts.data.length, 1, "expected next month's draft invoice (saw " + seen.join(", ") + ")");
       const draft = await stripe.invoices.retrieve(drafts.data[0].id, onChurch);
-      assert.equal(draft.application_fee_amount, 500, "our fee on the draft should be the capped $5.00");
+      const later = platformFeeCents(95_000, await monthToDateCents(), "card");
+      assert.equal(draft.application_fee_amount, later, `our fee on the draft should be the banded, capped ${later}¢`);
 
       await stripe.testHelpers.testClocks.advance(clock.id, { frozen_time: renews + 3 * 3600 }, onChurch);
       await ready();
       const paid = await stripe.invoices.retrieve(draft.id, onChurch);
       assert.equal(paid.status, "paid");
       const fees = await stripe.applicationFees.list({ limit: 2 });
-      assert.deepEqual(fees.data.map((x) => x.amount), [500, 494], "newest first: the later month at $5.00, the first payment at 0.52%");
+      assert.deepEqual(fees.data.map((x) => x.amount), [later, 494], "newest first: the later month banded and capped, the first payment at 0.52%");
       await sleep(3000); await deliverEvents();
       let s = await stripeBooks();
       for (let i = 0; i < 10 && (s.balance?.waiting || s.balance?.differenceCents); i++) { await sleep(2000); await deliverEvents(); s = await stripeBooks(); }
