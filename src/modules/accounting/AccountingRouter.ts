@@ -6,6 +6,7 @@ import { LedgerError } from "./core/errors.js";
 import * as svc from "./AccountingService.js";
 import type { Ctx } from "./AccountingService.js";
 import { stripeStatus, syncStripeNow } from "./AccountingStripe.js";
+import * as books from "./BooksImport.js";
 
 /**
  * The accounting routes, all under /accounting. One table instead of B1's controller classes, so
@@ -80,6 +81,17 @@ export const ROUTES: Route[] = [
 
   ["get", "/budget", "view", (c, r) => svc.budget(c, Number(q(r, "fiscalYear")), Number(q(r, "throughMonth")))],
   ["post", "/budget", "edit", (c, r) => svc.saveBudget(c, r.body)],
+  // Bringing in ChurchTrac books: reading and previewing post nothing, but take the file in the body, so they are POSTs.
+  ["post", "/import/books/read", "edit", (c, r) => books.readBooks(c, r.body)],
+  ["post", "/import/books/report", "edit", (c, r) => books.readReport(c, r.body)],
+  ["post", "/import/books/opening/preview", "edit", (c, r) => books.previewOpening(c, r.body)],
+  ["post", "/import/books/opening", "close", (c, r) => books.openBooks(c, r.body)],
+  ["post", "/import/books/preview", "edit", (c, r) => books.previewBooks(c, r.body)],
+  ["post", "/import/books/check", "edit", (c, r) => books.checkBooks(c, r.body)],
+  ["post", "/import/books", "edit", (c, r) => books.importBooksNow(c, r.body)],
+  ["get", "/import/books", "view", (c) => books.booksImports(c)],
+  ["post", "/import/books/:id/undo", "close", (c, r) => books.undoBooks(c, r.params.id, r.body)],
+
   ["get", "/reports/funds", "view", (c, r) => svc.reportFunds(c, q(r, "from"), q(r, "to"))],
   ["get", "/reports/activities", "view", (c, r) => svc.reportActivities(c, q(r, "from"), q(r, "to"))],
   ["get", "/reports/position", "view", (c, r) => svc.reportPosition(c, q(r, "asOf"))],

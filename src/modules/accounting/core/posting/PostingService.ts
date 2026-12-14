@@ -22,7 +22,7 @@ export const JOURNAL_COUNTER = "journal";
 
 const SOURCE_TYPES: ReadonlySet<string> = new Set<SourceType>([
   "gift", "stripe_txn", "payout", "deposit", "deposit_adjust", "money_out", "transfer",
-  "release", "bank_line", "opening_balance", "manual", "reversal",
+  "release", "bank_line", "opening_balance", "manual", "import", "reversal",
 ]);
 
 export interface LineInput {

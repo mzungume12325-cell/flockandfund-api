@@ -36,6 +36,7 @@ export type SourceType =
   | "bank_line"
   | "opening_balance"
   | "manual"
+  | "import"
   | "reversal";
 
 export interface AcctSettingsTable {
