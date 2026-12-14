@@ -113,6 +113,10 @@ export async function voidRecord(
     .where("churchId", "=", input.churchId).where("id", "=", input.id).forUpdate().executeTakeFirst();
   if (!row) fail("NOT_FOUND", "nothing with that id for this church");
   if (row.voidEntryId) fail("ALREADY_VOIDED", "this was already voided");
+  // The bank agreed this happened: a finished statement check cleared it. Undoing it would leave the books and that statement apart.
+  const proved = await trx.selectFrom("acctClearedItems as c").innerJoin("acctReconciliations as r", "r.id", "c.reconciliationId")
+    .select("r.statementEndDate").where("c.churchId", "=", input.churchId).where("c.entryId", "=", row.entryId).where("r.status", "=", "done").executeTakeFirst();
+  if (proved) fail("CLEARED_ON_STATEMENT", `this cleared the bank on the finished statement ending ${String(proved.statementEndDate).slice(0, 10)}, so it can't be undone; record a correction instead`);
   const reversal = await reverseEntryInTransaction(trx, {
     churchId: input.churchId, entryId: row.entryId, entryDate: input.voidOn, postedBy: input.voidedBy,
     memo: `Void: ${reason}`.slice(0, 500),

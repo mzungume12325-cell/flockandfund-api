@@ -61,6 +61,7 @@ export const ROUTES: Route[] = [
   ["post", "/bank/lines/:id/unmatch", "edit", (c, r) => svc.unmatchLine(c, r.params.id)],
   ["post", "/bank/lines/:id/ignore", "edit", (c, r) => svc.ignoreLine(c, r.params.id, r.body)],
   ["post", "/bank/lines/:id/post", "edit", (c, r) => svc.postLine(c, r.params.id, r.body)],
+  ["post", "/bank/lines/:id/unpost", "edit", (c, r) => svc.unpostLine(c, r.params.id)],
   ["get", "/bank/accounts/:id/reconciliation", "view", (c, r) => svc.reconciliation(c, r.params.id)],
   ["post", "/bank/accounts/:id/reconciliation", "edit", (c, r) => svc.reconcileStart(c, r.params.id, r.body)],
   ["post", "/bank/reconciliations/:id/tick", "edit", (c, r) => svc.reconcileTick(c, r.params.id, r.body)],

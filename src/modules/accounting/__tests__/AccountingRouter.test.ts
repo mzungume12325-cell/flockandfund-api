@@ -227,6 +227,12 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
     const chart = await ok("GET", "/chart", treasurer);
     const bankFees = chart.accounts.find((a: { code: string }) => a.code === "5500").id;
     const general = chart.funds.find((f: { name: string }) => f.name === "General").id;
+    // Added with the wrong category first: take it back, then add it the right way.
+    const salaries = chart.accounts.find((a: { code: string }) => a.code === "5000")?.id ?? chart.accounts.find((a: { type: string; id: string }) => a.type === "expense" && a.id !== bankFees).id;
+    await ok("POST", `/bank/lines/${fee}/post`, treasurer, { accountId: salaries, fundId: general });
+    assert.equal((await call("POST", `/bank/lines/${fee}/unpost`, token(grace, "view"))).status, 403);
+    await ok("POST", `/bank/lines/${fee}/unpost`, treasurer);
+    assert.equal((await ok("GET", `/bank/accounts/${bankAccountId}/lines`, treasurer)).lines.length, 1, "the line waits again");
     await ok("POST", `/bank/lines/${fee}/post`, treasurer, { accountId: bankFees, fundId: general });
     lines = await ok("GET", `/bank/accounts/${bankAccountId}/lines`, treasurer);
     assert.deepEqual(lines.lines, []);

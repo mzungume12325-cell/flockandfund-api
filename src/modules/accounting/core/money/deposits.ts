@@ -35,6 +35,8 @@ export interface DepositInput {
   other?: { accountId: string; fundId: string; amountCents: number; memo?: string | null }[];
   /** Ids of opening undeposited cutover items (cash and checks on hand at the cutover) in this deposit. */
   cutoverItems?: string[];
+  /** Today where the church is (YYYY-MM-DD). When given, a deposit dated after it is refused. */
+  today?: string;
 }
 
 export interface DepositResult {
@@ -47,6 +49,7 @@ export interface DepositResult {
 export async function recordDeposit(db: Kysely<AccountingDatabase>, input: DepositInput): Promise<DepositResult> {
   checkOptionalId(input.id, "id");
   checkDate(input.depositedOn, "depositedOn");
+  if (input.today && input.depositedOn > input.today) fail("IN_THE_FUTURE", "a deposit can't be dated after today");
   const memo = text(input.memo, 500, "memo");
   const giftGroups = input.gifts ?? [];
   const other = input.other ?? [];

@@ -5,7 +5,7 @@ import type { Kysely, Transaction } from "kysely";
 import type { AccountingDatabase, AcctBankAccountsTable, AcctBankTxnsTable } from "../db/types.js";
 import { newId } from "../ids.js";
 import { addDays, nowUtc } from "../dates.js";
-import { postEntryInTransaction } from "../posting/PostingService.js";
+import { postEntryInTransaction, reverseEntryInTransaction } from "../posting/PostingService.js";
 import { checkOptionalId, fail, getAccounts, getFunds, ID, lockChurch, text } from "../money/common.js";
 import { readBankCsv, type CsvMapping } from "./csv.js";
 
@@ -302,7 +302,39 @@ export async function unmatchBankTxn(db: Kysely<AccountingDatabase>, input: { ch
     if (ticked) fail("TICKED_AFTER_END", ticked.status === "done"
       ? `this bank line backs an item cleared on the finished statement ending ${ticked.statementEndDate}, so it stays matched`
       : `untick its item on the statement ending ${ticked.statementEndDate} first: it's only on that statement because of this match`);
+    const proved = await provedOnFinishedStatement(trx, t.id);
+    if (proved) fail("CLEARED_ON_STATEMENT", `this bank line was proved on the finished statement ending ${proved}, so its match stays`);
     await trx.deleteFrom("acctBankMatches").where("churchId", "=", input.churchId).where("bankTxnId", "=", t.id).execute();
+  });
+}
+
+/** The end date of a finished statement check that cleared an item this bank line is matched to, if any. */
+async function provedOnFinishedStatement(trx: Trx, bankTxnId: string): Promise<string | null> {
+  const row = await trx.selectFrom("acctBankMatches as m")
+    .innerJoin("acctClearedItems as c", (j) => j.onRef("c.accountId", "=", "m.accountId")
+      .on((eb) => eb.or([eb("c.entryId", "=", eb.ref("m.entryId")), eb("c.cutoverItemId", "=", eb.ref("m.cutoverItemId"))])))
+    .innerJoin("acctReconciliations as r", "r.id", "c.reconciliationId")
+    .select("r.statementEndDate").where("m.bankTxnId", "=", bankTxnId).where("r.status", "=", "done").executeTakeFirst();
+  return row ? String(row.statementEndDate).slice(0, 10) : null;
+}
+
+/**
+ * Take back a bank line that was added to the books with the wrong category or fund: the entry is
+ * reversed, the match is removed, and the line waits again so it can be added the right way.
+ */
+export async function unpostBankLine(db: Kysely<AccountingDatabase>, input: { churchId: string; bankTxnId: string; by: string }) {
+  const by = text(input.by, 100, "by", true)!;
+  return db.transaction().execute(async (trx) => {
+    const { t } = await lockedTxn(trx, input.churchId, input.bankTxnId);
+    const entry = await trx.selectFrom("acctBankMatches as m").innerJoin("acctJournalEntries as e", "e.id", "m.entryId")
+      .select(["e.id", "e.entryNumber"]).where("m.bankTxnId", "=", t.id).where("e.sourceType", "=", "bank_line").where("e.sourceId", "=", t.id).executeTakeFirst();
+    if (!entry) fail("NOT_ADDED_HERE", "this bank line wasn't added to the books from the bank page, so there is nothing to take back");
+    const proved = await provedOnFinishedStatement(trx, t.id);
+    if (proved) fail("CLEARED_ON_STATEMENT", `this bank line was proved on the finished statement ending ${proved}, so it stays as it is`);
+    const ticked = await trx.selectFrom("acctClearedItems").select("id").where("churchId", "=", input.churchId).where("entryId", "=", entry.id).executeTakeFirst();
+    if (ticked) fail("TICKED", "untick this item on the statement check first");
+    await trx.deleteFrom("acctBankMatches").where("churchId", "=", input.churchId).where("bankTxnId", "=", t.id).execute();
+    return reverseEntryInTransaction(trx, { churchId: input.churchId, entryId: entry.id, postedBy: by, memo: `Taken back: entry #${entry.entryNumber} was added from the bank page with the wrong category` });
   });
 }
 
@@ -339,9 +371,10 @@ export async function postBankLine(db: Kysely<AccountingDatabase>, input: {
     const a = (await getAccounts(trx, input.churchId, [input.accountId, bank.accountId]))(input.accountId, "account");
     (await getFunds(trx, input.churchId, [input.fundId]))(input.fundId, "fund");
     if (a.id === bank.accountId || a.systemRole || a.type === "net_assets") fail("BAD_ACCOUNT", `${a.name} can't be the other side of a bank line`);
+    const earlier = await trx.selectFrom("acctJournalEntries").select("id").where("churchId", "=", input.churchId).where("sourceType", "=", "bank_line").where("sourceId", "=", t.id).execute();
     const posted = await postEntryInTransaction(trx, {
       churchId: input.churchId, entryDate: t.txnDate, ifLocked: "first_open_day", sourceType: "bank_line", sourceId: t.id,
-      idempotencyKey: `bank_line:${t.id}`, postedBy, memo: memo ?? t.description.slice(0, 500),
+      idempotencyKey: earlier.length ? `bank_line:${t.id}:${earlier.length + 1}` : `bank_line:${t.id}`, postedBy, memo: memo ?? t.description.slice(0, 500),
       lines: [
         { accountId: bank.accountId, fundId: input.fundId, amountCents: Number(t.amountCents), memo: t.description.slice(0, 500) },
         { accountId: a.id, fundId: input.fundId, amountCents: -Number(t.amountCents), memo },

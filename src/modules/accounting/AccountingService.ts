@@ -10,7 +10,7 @@ import { recordDeposit, voidDeposit, type DepositInput } from "./core/money/depo
 import { recordMoneyOut, voidMoneyOut, type MoneyOutInput } from "./core/money/moneyOut.js";
 import { recordTransfer, type TransferInput } from "./core/money/transfers.js";
 import { createPayee, updatePayee, type PayeeInput } from "./core/money/payees.js";
-import { accountItems, clearedThrough, createBankAccount, ignoreBankTxn, importBankFile, itemKey, matchBankTxn, postBankLine, unmatchBankTxn, voidPairs, type ItemRef } from "./core/bank/bank.js";
+import { accountItems, clearedThrough, createBankAccount, ignoreBankTxn, importBankFile, itemKey, matchBankTxn, postBankLine, unmatchBankTxn, unpostBankLine, voidPairs, type ItemRef } from "./core/bank/bank.js";
 import type { CsvMapping } from "./core/bank/csv.js";
 import { abandonReconciliation, finishReconciliation, reconciliationStatus, setCleared, startReconciliation } from "./core/bank/reconcile.js";
 import { churchToday, closeMonth, reviewClose } from "./core/close/monthClose.js";
@@ -347,7 +347,7 @@ export async function deposits(ctx: Ctx) {
     .where("d.churchId", "=", ctx.churchId).orderBy("d.depositedOn", "desc").orderBy("d.createdAt", "desc").limit(100).execute();
 }
 
-export const deposit = (ctx: Ctx, b: Record<string, unknown>) => recordDeposit(ctx.db, { ...(b as unknown as DepositInput), churchId: ctx.churchId, createdBy: ctx.who })
+export const deposit = (ctx: Ctx, b: Record<string, unknown>) => settingsOf(ctx).then((s) => recordDeposit(ctx.db, { ...(b as unknown as DepositInput), churchId: ctx.churchId, createdBy: ctx.who, today: churchToday(s.timeZone) }))
   .then((r) => ({ id: r.deposit.id, totalCents: Number(r.deposit.totalCents), entryNumber: r.posted.entry.entryNumber, alreadyRecorded: r.alreadyRecorded }));
 
 export const undoDeposit = (ctx: Ctx, id: string, b: Record<string, unknown>) => voidDeposit(ctx.db, { churchId: ctx.churchId, id, reason: str(b.reason) ?? "", voidOn: str(b.voidOn), voidedBy: ctx.who }).then(() => ({}));
@@ -421,6 +421,8 @@ const refs = (v: unknown): ItemRef[] => (Array.isArray(v) ? v : []).map((i) => {
 
 export const matchLine = (ctx: Ctx, bankTxnId: string, b: Record<string, unknown>) => matchBankTxn(ctx.db, { churchId: ctx.churchId, bankTxnId, items: refs(b.items), matchedBy: ctx.who }).then(() => ({}));
 export const unmatchLine = (ctx: Ctx, bankTxnId: string) => unmatchBankTxn(ctx.db, { churchId: ctx.churchId, bankTxnId }).then(() => ({}));
+/** A line added to the books with the wrong category: reverse that entry and put the line back on the list. */
+export const unpostLine = (ctx: Ctx, bankTxnId: string) => unpostBankLine(ctx.db, { churchId: ctx.churchId, bankTxnId, by: ctx.who }).then((r) => ({ entryNumber: r.entry.entryNumber }));
 export const ignoreLine = (ctx: Ctx, bankTxnId: string, b: Record<string, unknown>) => ignoreBankTxn(ctx.db, { churchId: ctx.churchId, bankTxnId, reason: b.reason === null ? null : str(b.reason) ?? "", by: ctx.who }).then(() => ({}));
 export const postLine = (ctx: Ctx, bankTxnId: string, b: Record<string, unknown>) => postBankLine(ctx.db, { churchId: ctx.churchId, bankTxnId, accountId: str(b.accountId) ?? "", fundId: str(b.fundId) ?? "", memo: str(b.memo) ?? null, postedBy: ctx.who }).then(() => ({}));
 
