@@ -57,6 +57,13 @@ export class SermonRepo {
     return (await getDb().selectFrom("sermons").selectAll().where("id", "=", id).where("churchId", "=", churchId).executeTakeFirst()) ?? null;
   }
 
+  /** Which of these YouTube/Vimeo video ids the church already has as sermons. */
+  public async loadExistingVideoIds(churchId: string, videoIds: string[]): Promise<string[]> {
+    if (!videoIds || videoIds.length === 0) return [];
+    const rows = await getDb().selectFrom("sermons").select("videoData").where("churchId", "=", churchId).where("videoData", "in", videoIds).execute();
+    return rows.map((r) => r.videoData);
+  }
+
   public loadById(id: string, churchId: string): Promise<Sermon | undefined> {
     return this.load(churchId, id);
   }

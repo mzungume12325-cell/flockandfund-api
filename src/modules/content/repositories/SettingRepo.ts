@@ -112,6 +112,11 @@ export class SettingRepo {
       .where("userId", "is", null).execute());
   }
 
+  /** One church-level key across every church (for server jobs such as the YouTube sermon import). */
+  public async loadAllByKeyName(keyName: string): Promise<Setting[]> {
+    return getDb().selectFrom("settings").selectAll().where("keyName", "=", keyName).where("userId", "is", null).execute();
+  }
+
   public async loadAllPublicSettings(): Promise<Setting[]> {
     return this.keepOnePerKey(await getDb().selectFrom("settings").selectAll()
       .where(sql.ref<number>("public"), "=", 1)

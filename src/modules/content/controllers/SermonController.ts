@@ -8,6 +8,8 @@ import { FileStorageHelper, EnvironmentBase } from "@churchapps/apihelper";
 import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
 import { AnonymousRateLimiter } from "../helpers/AnonymousRateLimiter.js";
 import { PersonFileStorage } from "../helpers/PersonFileStorage.js";
+import { AUTO_IMPORT_KEY, AutoImportConfig, LOOK_BACK_DAYS, YouTubeSetupError, parseConfig, resolveChannel } from "../helpers/YouTubeAutoImport.js";
+import { runForSetting } from "../helpers/SermonAutoImportJob.js";
 
 interface TvFeedSermonNode { id: string; name: string; description: string; image: string; apiUrl: string }
 interface TvFeedPlaylistNode { id: string; name: string; description: string; image: string; children: TvFeedSermonNode[] }
@@ -225,6 +227,58 @@ export class SermonController extends ContentBaseController {
     return this.actionWrapper(req, res, async (au) => {
       if (!au.checkAccess(Permissions.streamingServices.edit)) return this.json({}, 401);
       return await YouTubeHelper.getVideosFromChannel(au.churchId, channelId);
+    });
+  }
+
+  // Flock & Fund: new YouTube videos come in as sermons by themselves (see helpers/YouTubeAutoImport.ts).
+  @httpGet("/youtubeAutoImport")
+  public async getYoutubeAutoImport(req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.checkAccess(Permissions.streamingServices.edit)) return this.json({}, 401);
+      const row = (await this.repos.setting.loadByKeyNames(au.churchId, [AUTO_IMPORT_KEY]))[0];
+      return { available: !!Environment.youTubeApiKey, config: parseConfig(row?.value) };
+    });
+  }
+
+  @httpPost("/youtubeAutoImport")
+  public async saveYoutubeAutoImport(req: express.Request<{}, {}, { channel?: string; playlistId?: string; enabled?: boolean }>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.checkAccess(Permissions.streamingServices.edit)) return this.json({}, 401);
+      const existing = (await this.repos.setting.loadByKeyNames(au.churchId, [AUTO_IMPORT_KEY]))[0];
+      if (req.body?.enabled === false) {
+        if (existing?.id) await this.repos.setting.delete(au.churchId, existing.id);
+        return { available: !!Environment.youTubeApiKey, config: null };
+      }
+      const playlistId = (req.body?.playlistId || "").trim();
+      if (playlistId && !(await this.repos.playlist.load(au.churchId, playlistId))) return this.json({ error: "That playlist was not found." }, 400);
+      let channel: { id: string; title: string };
+      try {
+        channel = await resolveChannel(req.body?.channel || "", Environment.youTubeApiKey);
+      } catch (err) {
+        if (err instanceof YouTubeSetupError) return this.json({ error: err.message }, 400);
+        throw err;
+      }
+      const before = parseConfig(existing?.value);
+      // Switching on (or moving to another channel) looks back two weeks; re-saving keeps the start date.
+      const since = before && before.channelId === channel.id ? before.since : new Date(Date.now() - LOOK_BACK_DAYS * 86400000).toISOString();
+      const config: AutoImportConfig = { channelId: channel.id, channelTitle: channel.title, playlistId, since };
+      const row: Setting = { ...(existing || {}), churchId: au.churchId, keyName: AUTO_IMPORT_KEY, value: JSON.stringify(config), public: "0" };
+      const saved = await this.repos.setting.save(row);
+      const run = await runForSetting(this.repos, saved, Environment.youTubeApiKey);
+      const after = (await this.repos.setting.loadByKeyNames(au.churchId, [AUTO_IMPORT_KEY]))[0];
+      return { available: true, config: parseConfig(after?.value), added: run.added, error: run.error };
+    });
+  }
+
+  @httpPost("/youtubeAutoImport/run")
+  public async runYoutubeAutoImport(req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.checkAccess(Permissions.streamingServices.edit)) return this.json({}, 401);
+      const row = (await this.repos.setting.loadByKeyNames(au.churchId, [AUTO_IMPORT_KEY]))[0];
+      if (!row || !parseConfig(row.value)) return this.json({ error: "Automatic import is not switched on." }, 400);
+      const run = await runForSetting(this.repos, row, Environment.youTubeApiKey);
+      const after = (await this.repos.setting.loadByKeyNames(au.churchId, [AUTO_IMPORT_KEY]))[0];
+      return { available: !!Environment.youTubeApiKey, config: parseConfig(after?.value), added: run.added, error: run.error };
     });
   }
 

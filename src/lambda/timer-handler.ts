@@ -84,6 +84,13 @@ export const handle30MinTimer = async (_event: ScheduledEvent, _context: Context
     return SocketHelper.reapStaleConnections(messagingRepos);
   });
 
+  // Flock & Fund: new YouTube videos become sermons (acts only on the three-hourly turn).
+  await JobRunHelper.run("youtubeSermonImport", async () => {
+    const { runAll } = await import("../modules/content/helpers/SermonAutoImportJob.js");
+    const contentRepos = await RepoManager.getRepos<ContentRepos>("content");
+    return runAll(contentRepos, Environment.youTubeApiKey);
+  });
+
   await JobRunHelper.run("conversationCleanup", async () => {
     const messagingRepos = await RepoManager.getRepos<MessagingRepos>("messaging");
     return messagingRepos.conversation.cleanup();
