@@ -1,3 +1,4 @@
+import type Stripe from "stripe";
 import { EncryptionHelper } from "@churchapps/apihelper";
 import { getDb } from "../db/index.js";
 import type { Gateway } from "../models/index.js";
@@ -46,6 +47,17 @@ export function gatewayKey(gateway: Gateway): string {
 }
 
 export const connectAccountOfGateway = (gateway: Gateway): string | null => connectAccountOf(gatewayKey(gateway));
+
+/**
+ * What the staff app may show from the church's Stripe account: the balance and the payouts list (a payout opens its
+ * details). Look only: no payouts started, no schedule changes, no instant payouts from our screens; the church can do
+ * those on its own Stripe dashboard. Our accounts are Stripe-collected (Standard-style), so Stripe asks the treasurer
+ * to sign in to Stripe before anything sensitive, and changing the bank account must stay allowed.
+ */
+export const PAYOUT_COMPONENTS: Stripe.AccountSessionCreateParams.Components = {
+  balances: { enabled: true, features: { edit_payout_schedule: false, standard_payouts: false, instant_payouts: false, external_account_collection: true } },
+  payouts_list: { enabled: true }
+};
 
 const firstOfMonthUtc = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
@@ -143,6 +155,19 @@ export class ConnectService {
       environment: null
     } as Gateway);
     return account.id;
+  }
+
+  /**
+   * A short-lived Account Session for the church's own Stripe account, so the staff app can show its balance and
+   * payouts with Stripe's embedded components. The account comes from the church's gateway row, never from the
+   * request. Null when the church has no Stripe account through us yet.
+   */
+  static async accountSession(churchId: string, repo: Pick<GatewayRepo, "loadAll">, client: Pick<Stripe, "accountSessions"> = ConnectPlatform.client()): Promise<{ clientSecret: string; publishableKey: string } | null> {
+    const gateway = ((await repo.loadAll(churchId)) as Gateway[]).find((g) => isConnectKey(gatewayKey(g)));
+    const accountId = gateway ? connectAccountOfGateway(gateway) : null;
+    if (!accountId) return null;
+    const session = await client.accountSessions.create({ account: accountId, components: PAYOUT_COMPONENTS });
+    return { clientSecret: session.client_secret, publishableKey: ConnectPlatform.publishableKey() };
   }
 
   /** A Stripe-hosted page where the treasurer fills in (or finishes) the church's details. */

@@ -34,6 +34,26 @@ export class ConnectController extends GivingBaseController {
     });
   }
 
+  /**
+   * A one-time key for Stripe's embedded balance and payouts views in the staff app. Always for the signed-in
+   * church's own account (from its gateway row); nothing in the request picks the account.
+   */
+  @httpPost("/session")
+  public async session(req: express.Request, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.checkAccess(Permissions.settings.edit)) return this.json({ error: "Only someone who can change settings can see this." }, 401);
+      if (!ConnectPlatform.enabled()) return this.json({ error: "Online giving through Flock & Fund is " + ConnectPlatform.offReason() + "." }, 503);
+      try {
+        const session = await ConnectService.accountSession(au.churchId, this.repos.gateway);
+        if (!session) return this.json({ error: "Your church has no Stripe account with us yet. Set up online giving first." }, 409);
+        return session;
+      } catch (err) {
+        console.error("[connect] session failed:", (err as Error)?.message);
+        return this.json({ error: "Stripe could not be reached. Try again in a minute." }, 502);
+      }
+    });
+  }
+
   /** Open the church's Stripe account if it has none yet, then hand back Stripe's sign-up page. */
   @httpPost("/link")
   public async link(req: express.Request, res: express.Response): Promise<unknown> {
