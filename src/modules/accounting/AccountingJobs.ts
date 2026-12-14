@@ -6,6 +6,7 @@ import { runQueue, sweepAll, sweepRecent } from "./core/gifts/giftPoster.js";
 import { releaseDueFunds } from "./core/money/transfers.js";
 import { churchToday } from "./core/close/monthClose.js";
 import { checkLedgerAndAlert } from "./core/checks/nightlyCheck.js";
+import { listenForStripeEvents, nightlyStripeSync } from "./AccountingStripe.js";
 
 // Keeps the books in step with B1's gifts without touching B1's own giving code: instead of
 // hooks on every place B1 saves a gift, the poster looks for new gifts every two minutes and
@@ -45,6 +46,8 @@ export async function nightly() {
     const settings = await db.selectFrom("acctSettings").select("timeZone").where("churchId", "=", churchId).executeTakeFirstOrThrow();
     await releaseDueFunds(db, { churchId, today: churchToday(settings.timeZone), createdBy: "system" });
   }
+  // Stripe: fees, refunds and payouts since yesterday, for every church with online giving.
+  try { await nightlyStripeSync(); } catch (err) { console.error("[accounting] nightly Stripe sync failed:", safeError(err)); }
   let more = true;
   for (let i = 0; more && i < 50; i++) more = (await runQueue(db, source, { limit: 500 })).results.length === 500;
   // Last, with the night's gifts posted: re-add every entry and re-walk the chain. A problem
@@ -65,6 +68,7 @@ export function nightlyDue(now: Date, lastRunDay: string | null): boolean {
 export function startAccountingJobs() {
   if (!accountingDb()) return;
   console.warn("[accounting] background jobs starting");
+  listenForStripeEvents();
   setInterval(() => void guarded("recent gifts", postRecentGifts), TWO_MINUTES).unref();
   // A timer of "once every 24 hours" never fires on a server that is redeployed most days, so
   // look every hour and run when the night's turn has come.

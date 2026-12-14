@@ -11,6 +11,7 @@ import { GatewayRepo } from "../../modules/giving/repositories/GatewayRepo.js";
 import { Customer, Gateway } from "../../modules/giving/models/index.js";
 import type { Repos } from "../../modules/giving/repositories/Repos.js";
 import { EncryptionHelper } from "@churchapps/apihelper";
+import { ConnectPlatform, isConnectKey } from "../../modules/giving/connect/ConnectPlatform.js";
 
 export type { ProviderCapabilities } from "./gateways/index.js";
 
@@ -52,7 +53,8 @@ export class GatewayService {
       churchId: gateway.churchId,
       publicKey: gateway.publicKey,
       privateKey,
-      webhookKey: decryptIfPresent(gateway.webhookKey),
+      // Flock & Fund: a church on Connect is verified with our platform's webhook secret.
+      webhookKey: isConnectKey(privateKey) ? ConnectPlatform.webhookSecret() : decryptIfPresent(gateway.webhookKey),
       productId: gateway.productId,
       settings: gateway.settings ?? null,
       environment: gateway.environment ?? null,
@@ -155,6 +157,11 @@ export class GatewayService {
   static async calculateFees(gateway: Gateway, amount: number, churchId: string, currency?: string, paymentType?: "card" | "bank"): Promise<number> {
     const provider = this.getProviderFromGateway(gateway);
     const currencyToUse = currency || gateway.currency || "USD";
+    // Flock & Fund: on Connect, Cover the Fees is sized with Stripe's rate plus our tiered fee.
+    if (isConnectKey(this.getGatewayConfig(gateway).privateKey)) {
+      const { ConnectService } = await import("../../modules/giving/connect/ConnectService.js");
+      return await ConnectService.coverFees(churchId, amount, paymentType === "bank" ? "ach" : "card");
+    }
     return await provider.calculateFees(amount, churchId, currencyToUse, paymentType);
   }
 

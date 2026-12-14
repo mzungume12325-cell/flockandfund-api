@@ -28,6 +28,8 @@ export class GivingBaseController extends BaseController {
       try {
         const settings = typeof gateway.settings === "string" ? JSON.parse(gateway.settings) : gateway.settings;
         base.settings = { sandbox: settings.sandbox || false };
+        // Flock & Fund: the giving form needs the church's Stripe account id (not a secret) to charge on it.
+        if (settings.connectAccountId) base.settings.stripeAccount = String(settings.connectAccountId);
       } catch { /* ignore parse errors */ }
     }
     return base;

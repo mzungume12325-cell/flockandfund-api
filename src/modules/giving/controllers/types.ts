@@ -28,7 +28,7 @@ export interface PublicGateway {
   currency?: string;
   enabled?: boolean;
   environment: string | null;
-  settings?: { sandbox: boolean };
+  settings?: { sandbox: boolean; stripeAccount?: string };
 }
 
 // The membership rows the giving controllers read (giving may not import the membership module).

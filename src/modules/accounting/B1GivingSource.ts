@@ -1,6 +1,7 @@
 import type { Kysely } from "kysely";
 import type { AccountingDatabase } from "./core/db/types.js";
 import { donationDay, type GivingSource, type LoadResult } from "./core/gifts/givingSource.js";
+import type { StripeGiftLookup } from "./core/stripe/stripePoster.js";
 import type { B1Database } from "./AccountingDb.js";
 
 /**
@@ -8,7 +9,7 @@ import type { B1Database } from "./AccountingDb.js";
  * fresh each time. It only reads. Any database error is thrown, so a hiccup is retried and never
  * taken to mean the gift was deleted.
  */
-export class B1GivingSource implements GivingSource {
+export class B1GivingSource implements GivingSource, StripeGiftLookup {
   constructor(private readonly giving: Kysely<B1Database>, private readonly accounting: Kysely<AccountingDatabase>) {}
 
   async loadDonation(churchId: string, donationId: string): Promise<LoadResult> {
@@ -36,6 +37,15 @@ export class B1GivingSource implements GivingSource {
         splits: splits.map((s) => ({ fundId: String(s.fundId), amount: Number(s.amount) }))
       }
     };
+  }
+
+  /** Which B1 gift a Stripe charge is: B1 keeps the PaymentIntent id (or the invoice or charge id) as the gift's transactionId. */
+  async donationForCharge(churchId: string, charge: { chargeId: string; paymentIntentId: string | null; invoiceId: string | null }): Promise<string | null> {
+    const ids = [charge.paymentIntentId, charge.invoiceId, charge.chargeId].filter((v): v is string => !!v);
+    if (!ids.length) return null;
+    const rows = await this.giving.selectFrom("donations").select(["id", "transactionId"]).where("churchId", "=", churchId).where("transactionId", "in", ids).execute();
+    for (const id of ids) { const hit = rows.find((r) => r.transactionId === id); if (hit) return String(hit.id); }
+    return null;
   }
 
   async listRecentDonationIds(churchId: string, sinceUtc: string): Promise<string[]> {

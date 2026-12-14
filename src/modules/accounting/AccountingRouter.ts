@@ -5,6 +5,7 @@ import { accountingDb, givingDb, membershipDb } from "./AccountingDb.js";
 import { LedgerError } from "./core/errors.js";
 import * as svc from "./AccountingService.js";
 import type { Ctx } from "./AccountingService.js";
+import { stripeStatus, syncStripeNow } from "./AccountingStripe.js";
 
 /**
  * The accounting routes, all under /accounting. One table instead of B1's controller classes, so
@@ -39,6 +40,8 @@ export const ROUTES: Route[] = [
   ["get", "/entries", "view", (c, r) => svc.recentEntries(c, Number(q(r, "limit")) || 50)],
   ["get", "/entries/:id", "view", (c, r) => svc.entry(c, r.params.id)],
   ["post", "/gifts/refresh", "edit", (c, r) => svc.refreshGifts(c, { full: r.body.full === true })],
+  ["get", "/stripe", "view", (c) => stripeStatus(c)],
+  ["post", "/stripe/sync", "edit", (c) => syncStripeNow(c)],
   ["get", "/alerts", "view", (c) => svc.alerts(c)],
   ["post", "/alerts/:id/resolve", "edit", (c, r) => svc.closeAlert(c, r.params.id)],
 

@@ -1,10 +1,13 @@
 import Stripe from "stripe";
+import { ConnectPlatform, isConnectKey } from "../../modules/giving/connect/ConnectPlatform.js";
 import { Customer, Donation, DonationBatch, EventLog, FundDonation, PaymentDetails } from "../../modules/giving/models/index.js";
 import type { Repos } from "../../modules/giving/repositories/Repos.js";
 import type { FundAllocation, GatewaySubscriptionUpdate, StripeCustomerPaymentMethods, StripeEventObject } from "./gateways/IGatewayProvider.js";
 
 export interface StripeSubscriptionInput {
   payment_method_id?: string;
+  // Flock & Fund: our share of each payment, for a church on Connect.
+  application_fee_percent?: number;
   amount: number;
   currency?: string;
   customer: string;
@@ -66,6 +69,7 @@ export class StripeHelper {
     // Use default_payment_method for both card and bank account types
     // (default_source is deprecated for ACH)
     if (type === "card" || type === "bank") subscriptionData.default_payment_method = payment_method_id;
+    if (donationData.application_fee_percent) subscriptionData.application_fee_percent = donationData.application_fee_percent;
     return await stripe.subscriptions.create(subscriptionData);
   };
 
@@ -493,6 +497,8 @@ export class StripeHelper {
     if (!secretKey) {
       throw new Error("Stripe API key is not configured. Please check your gateway settings.");
     }
+    // Flock & Fund: a church on Connect has "connect:acct_…" in the key's place (see ConnectPlatform).
+    if (isConnectKey(secretKey)) return ConnectPlatform.clientForKey(secretKey);
     return new Stripe(secretKey, { apiVersion: "2025-02-24.acacia" });
   };
 }

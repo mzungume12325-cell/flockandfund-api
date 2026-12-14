@@ -17,6 +17,7 @@ import { CaptchaPass } from "../../../shared/helpers/CaptchaPass.js";
 import { isDuplicateKeyError } from "../repositories/EventLogRepo.js";
 import { RepoManager } from "../../../shared/infrastructure/RepoManager.js";
 import Axios from "axios";
+import { announce, churchForEvent } from "../connect/ConnectWebhook.js";
 
 const TOO_MANY = "Too many requests. Please try again later.";
 const CAPTCHA_REQUIRED = "Captcha verification required";
@@ -145,7 +146,8 @@ export class DonateController extends GivingBaseController {
   public async webhook(req: express.Request<{ provider: string }, {}, unknown>, res: express.Response): Promise<unknown> {
     return this.actionWrapperAnon(req, res, async () => {
       // authz-exempt: provider webhook; churchId from query, request authenticated by gateway signature
-      const churchId = req.query.churchId?.toString();
+      // Flock & Fund: churches on Connect share one address with no churchId; the event names the account.
+      const churchId = req.query.churchId?.toString() || (req.params.provider?.toLowerCase() === "stripe" ? await churchForEvent(req.body, this.repos.gateway) : null);
       if (!churchId) return this.json({ error: "Missing churchId parameter" }, 400);
 
       const gateways: Gateway[] = await this.repos.gateway.loadAll(churchId);
@@ -170,6 +172,9 @@ export class DonateController extends GivingBaseController {
           console.error(`${provider} webhook verification failed`);
           return this.json({ error: `Invalid ${provider} webhook signature` }, 401);
         }
+
+        // Flock & Fund: the books hear about every verified event of a church on Connect (fees, refunds, payouts).
+        if (!req.query.churchId) announce(req.body);
 
         if (!webhookResult.shouldProcess) {
           return this.json({}, 200);

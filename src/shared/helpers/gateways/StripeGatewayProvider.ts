@@ -3,6 +3,7 @@ import Axios from "axios";
 import Stripe from "stripe";
 import { StripeHelper } from "../StripeHelper.js";
 import { Environment } from "../Environment.js";
+import { isConnectKey } from "../../../modules/giving/connect/ConnectPlatform.js";
 import type { Customer, PaymentDetails } from "../../../modules/giving/models/index.js";
 import {
   IGatewayProvider, WebhookResult, ChargeResult, SubscriptionResult, GatewayConfig, ProviderCapabilities, WebhookEventClassification, ReplayEvent,
@@ -21,6 +22,7 @@ interface StripePaymentData extends PaymentDetails {
   return_url?: string;
   payment_method_types?: string[];
   mandate?: string;
+  application_fee_amount?: number;
 }
 
 // Shape of a Stripe SDK error, as read by mapError.
@@ -154,6 +156,13 @@ export class StripeGatewayProvider implements IGatewayProvider {
       }
     }
 
+    // Flock & Fund: on Connect the gift is charged on the church's account with our fee taken from it.
+    if (isConnectKey(config.privateKey)) {
+      const { ConnectService } = await import("../../../modules/giving/connect/ConnectService.js");
+      const fee = await ConnectService.feeCents(config.churchId, StripeHelper.toMinorUnits(donationData.amount, currency), donationData.type === "bank" ? "ach" : "card");
+      if (fee > 0) paymentData.application_fee_amount = fee;
+    }
+
     try {
       const result = await StripeHelper.donate(config.privateKey, paymentData);
 
@@ -191,6 +200,10 @@ export class StripeGatewayProvider implements IGatewayProvider {
   }
 
   async createSubscription(config: GatewayConfig, subscriptionData: GatewayPaymentRequest): Promise<SubscriptionResult> {
+    // Flock & Fund: on Connect, our share of each monthly payment.
+    const feePercent = isConnectKey(config.privateKey)
+      ? (await import("../../../modules/giving/connect/ConnectService.js")).ConnectService.subscriptionFeePercent(subscriptionData.amount, subscriptionData.type === "bank" ? "ach" : "card")
+      : undefined;
     const paymentData = {
       payment_method_id: subscriptionData.id,
       amount: subscriptionData.amount,
@@ -201,7 +214,8 @@ export class StripeGatewayProvider implements IGatewayProvider {
       proration_behavior: subscriptionData.proration_behavior,
       interval: subscriptionData.interval as Stripe.SubscriptionCreateParams.Item.PriceData.Recurring,
       metadata: { memo: subscriptionData.notes },
-      productId: config.productId
+      productId: config.productId,
+      application_fee_percent: feePercent
     };
 
     const result = await StripeHelper.createSubscription(config.privateKey, paymentData);
@@ -327,6 +341,8 @@ export class StripeGatewayProvider implements IGatewayProvider {
     const target = id.startsWith("ch_") ? { charge: id } : id.startsWith("pi_") ? { payment_intent: id } : null;
     if (!target) return { success: false, error: "Only card and bank charges can be refunded" };
     const params: Stripe.RefundCreateParams = { ...target };
+    // Flock & Fund: a refund gives our fee back too (decided 2026-12-12).
+    if (isConnectKey(config.privateKey)) params.refund_application_fee = true;
     if (options?.amount !== undefined) {
       const minor = StripeHelper.toMinorUnits(options.amount, options.currency || config.currency);
       if (!(minor > 0)) return { success: false, error: "Refund amount must be greater than zero" };
