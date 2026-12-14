@@ -16,7 +16,7 @@ export interface ConnectStatus {
   accountId: string | null;
   cards: boolean;
   bank: boolean;
-  /** Plain-language items Stripe still needs from the church, if any. */
+  /** What Stripe still needs from the church, in Stripe's own field names: show the count, not the names. */
   stillNeeded: string[];
   testMode: boolean;
 }
