@@ -10,7 +10,8 @@ const emailDoorPlugin = require("./tools/eslint-rules/email-door.cjs");
 
 export default [
   {
-    ignores: ["node_modules/", "dist/", "build/", ".next/", "coverage/", "*.config.js"]
+    // src/modules/accounting/core is generated from the accounting package, which has its own strict checks.
+    ignores: ["node_modules/", "dist/", "build/", ".next/", "coverage/", "*.config.js", "src/modules/accounting/core/"]
   },
   {
     files: ["src/**/*.ts"],

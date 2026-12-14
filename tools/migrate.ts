@@ -187,6 +187,10 @@ async function main() {
       for (const mod of getModules()) {
         await runForModule(mod, action);
       }
+      // Fund accounting (Flock & Fund) is optional: it migrates only where its database is configured,
+      // so a server without ACCOUNTING_CONNECTION_STRING still deploys.
+      if (process.env.ACCOUNTING_CONNECTION_STRING) await runForModule("accounting", action);
+      else console.log("\n[accounting] ACCOUNTING_CONNECTION_STRING not set, skipping.");
     } else {
       await runForModule(moduleName, action);
     }

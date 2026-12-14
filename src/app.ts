@@ -1,3 +1,4 @@
+import { createAccountingRouter } from "./modules/accounting/index.js";
 import "reflect-metadata";
 import express from "express";
 import fs from "fs";
@@ -120,6 +121,9 @@ export const createApp = async () => {
     app.use(moduleRoutingLogger);
 
     configureModuleRoutes(app);
+
+    // Fund accounting (Flock & Fund): its own router, see modules/accounting/AccountingRouter.ts.
+    app.use("/accounting", createAccountingRouter());
 
     app.get("/health", (_req, res) => {
       res.json({

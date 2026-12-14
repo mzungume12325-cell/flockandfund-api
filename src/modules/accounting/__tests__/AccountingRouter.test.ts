@@ -1,0 +1,315 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import express from "express";
+import type { AuthenticatedUser } from "@churchapps/apihelper";
+import { setAccountingPoolsForTests } from "../AccountingDb.js";
+import { allowed, createAccountingRouter, errorReply, ROUTES, whoIs } from "../AccountingRouter.js";
+import { monthEnd } from "../AccountingService.js";
+import { LedgerError } from "../core/errors.js";
+import { addGift, createTestDbs, id, mysqlReachable, type TestDbs } from "./testDb.js";
+
+// Dates are in October and November 2026: a month can only be closed once it is over.
+// The whole path a treasurer takes, through HTTP: log in, switch accounting on, see Sunday's
+// offering waiting, deposit it, match the bank line, close the month. Plus the three rules the
+// router exists for: logged in, own church only, right permission.
+
+const reachable = await mysqlReachable();
+if (!reachable) console.warn("⚠️  accounting router tests skipped: no MySQL at 127.0.0.1:3306 (set ACCT_TEST_HOST / ACCT_TEST_PORT)");
+
+type Role = "none" | "view" | "edit" | "close";
+const PERMS: Record<Role, string[]> = {
+  none: ["Donations__View"],
+  view: ["Accounting__View"],
+  edit: ["Accounting__View", "Accounting__Edit"],
+  close: ["Accounting__View", "Accounting__Edit", "Accounting__Close"]
+};
+
+/** A login token for the test server: "church|user|role". The real server checks a signed JWT instead. */
+const token = (churchId: string, role: Role, user = "USR00000001") => `${churchId}|${user}|${role}`;
+
+function fakeUser(header: string | undefined): AuthenticatedUser {
+  const [churchId = "", userId = "", role = "none"] = (header ?? "").replace(/^Bearer /, "").split("|");
+  const permissions = PERMS[role as Role] ?? [];
+  return {
+    id: userId,
+    churchId,
+    firstName: "Pat",
+    lastName: "Treasurer",
+    email: "pat@example.org",
+    permissions,
+    checkAccess: (p: { contentType: string; action: string }) => permissions.includes(`${p.contentType}__${p.action}`)
+  } as unknown as AuthenticatedUser;
+}
+
+let dbs: TestDbs;
+let server: Server;
+let base = "";
+
+async function call(method: "GET" | "POST", path: string, auth: string | null, body?: unknown) {
+  const res = await fetch(base + path, {
+    method,
+    headers: { ...(auth ? { authorization: `Bearer ${auth}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  return { status: res.status, body: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+const ok = async (method: "GET" | "POST", path: string, auth: string, body?: unknown) => {
+  const r = await call(method, path, auth, body);
+  assert.equal(r.status, 200, `${method} ${path} → ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body;
+};
+
+describe("accounting over HTTP", { skip: !reachable }, () => {
+  before(async () => {
+    dbs = await createTestDbs();
+    setAccountingPoolsForTests({ accounting: dbs.accounting, giving: dbs.b1, membership: dbs.b1 });
+    const app = express();
+    app.use(express.json({ limit: "50mb" }));
+    app.use("/accounting", createAccountingRouter({ authenticate: async (req) => fakeUser(req.headers.authorization) }));
+    server = app.listen(0);
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/accounting`;
+  });
+  after(async () => {
+    await new Promise((r) => server.close(r));
+    setAccountingPoolsForTests({});
+    await dbs.close();
+  });
+
+  const grace = id("CHA");
+  const other = id("CHB");
+  const b1General = id("GFG");
+  const b1Missions = id("GFM");
+  const treasurer = token(grace, "close");
+
+  it("refuses anyone not logged in, and anyone whose role lacks the permission", async () => {
+    assert.equal((await call("GET", "/status", null)).status, 401);
+    assert.equal((await call("GET", "/status", token(grace, "none"))).status, 403);
+    assert.equal((await call("GET", "/status", token(grace, "view"))).status, 200);
+    assert.equal((await call("POST", "/deposits", token(grace, "view"), {})).status, 403);
+    assert.equal((await call("POST", "/close", token(grace, "edit"), {})).status, 403);
+    assert.equal((await call("POST", "/setup", token(grace, "edit"), {})).status, 403);
+    assert.equal((await call("POST", "/deposits/ABCDEFGHIJK/void", token(grace, "edit"), {})).status, 403);
+  });
+
+  it("every route names a permission, and nothing changes the books on a GET", () => {
+    for (const [method, path, need] of ROUTES) {
+      assert.ok(["view", "edit", "close"].includes(need), path);
+      if (method === "get") assert.equal(need, "view", `${path}: reading needs only view`);
+      else assert.notEqual(need, "view", `${path}: a POST must need edit or close`);
+    }
+  });
+
+  it("before setup: says so, and lists B1's giving funds to choose from", async () => {
+    await dbs.b1.insertInto("funds").values([
+      { id: b1General, churchId: grace, name: "General Fund" },
+      { id: b1Missions, churchId: grace, name: "Missions" },
+      { id: id("GFX"), churchId: other, name: "Someone else's fund" }
+    ]).execute();
+    assert.deepEqual(await ok("GET", "/status", treasurer), { enabled: false });
+    const funds = await ok("GET", "/setup/giving-funds", treasurer);
+    assert.deepEqual(funds.map((f: { name: string }) => f.name).sort(), ["General Fund", "Missions"]);
+    const home = await call("GET", "/home", treasurer);
+    assert.equal(home.status, 409);
+    assert.equal(home.body.error.code, "CHURCH_NOT_SET_UP");
+  });
+
+  it("setup takes the church from the login, never from the request", async () => {
+    const otherFund = (await dbs.b1.selectFrom("funds").select("id").where("churchId", "=", other).executeTakeFirstOrThrow()).id as string;
+    const bad = await call("POST", "/setup", treasurer, { funds: [{ givingFundId: otherFund, kind: "restricted" }] });
+    assert.equal(bad.status, 404, "another church's giving fund is refused");
+    const res = await ok("POST", "/setup", treasurer, {
+      churchId: other,
+      timeZone: "America/Chicago",
+      funds: [{ givingFundId: b1General, kind: "general" }, { givingFundId: b1Missions, kind: "restricted" }]
+    });
+    assert.equal(res.enabled, true);
+    assert.equal(res.settings.churchId, grace);
+    assert.equal((await ok("GET", "/status", token(other, "close"))).enabled, false, "the other church was not set up");
+    const again = await call("POST", "/setup", treasurer, {});
+    assert.equal(again.status, 400);
+    assert.equal(again.body.error.code, "ALREADY_SET_UP");
+    const chart = await ok("GET", "/chart", treasurer);
+    const general = chart.funds.find((f: { name: string }) => f.name === "General");
+    assert.equal(general.givingFundId, b1General);
+    assert.equal(chart.funds.find((f: { name: string }) => f.name === "Missions").restriction, "with_donor");
+  });
+
+  let checking = "";
+  let bankAccountId = "";
+  let depositEntry = 0;
+
+  it("Sunday's offering: entered in B1, shows as waiting, and is deposited", async () => {
+    const batch = id("BAT");
+    await dbs.b1.insertInto("donationBatches").values({ id: batch, churchId: grace, name: "Sunday October 4", batchDate: "2026-10-04 00:00:00" }).execute();
+    const person = id("PER");
+    await dbs.b1.insertInto("people").values({ id: person, churchId: grace, displayName: "Dana Giver" }).execute();
+    const g1 = await addGift(dbs.b1, { churchId: grace, batchId: batch, personId: person, date: "2026-10-04", method: "Check", details: "1042", splits: [{ fundId: b1General, amount: 200 }, { fundId: b1Missions, amount: 50 }] });
+    const g2 = await addGift(dbs.b1, { churchId: grace, batchId: batch, date: "2026-10-04", splits: [{ fundId: b1General, amount: 75.5 }] });
+    await addGift(dbs.b1, { churchId: other, date: "2026-10-04", splits: [{ fundId: b1General, amount: 999 }] });
+
+    assert.equal((await call("POST", "/gifts/refresh", token(grace, "view"))).status, 403);
+    const refreshed = await ok("POST", "/gifts/refresh", treasurer);
+    assert.equal(refreshed.posted, 2);
+    assert.equal(refreshed.failed, 0);
+
+    const waiting = await ok("GET", "/deposits/waiting", treasurer);
+    assert.equal(waiting.batches.length, 1);
+    assert.equal(waiting.batches[0].name, "Sunday October 4");
+    assert.equal(waiting.batches[0].totalCents, 32550);
+    assert.equal(waiting.batches[0].gifts.find((g: { donationId: string }) => g.donationId === g1).from, "Dana Giver");
+
+    const chart = await ok("GET", "/chart", treasurer);
+    checking = chart.accounts.find((a: { code: string }) => a.code === "1000").id;
+    const dep = await ok("POST", "/deposits", treasurer, {
+      churchId: other,
+      createdBy: "someone else",
+      depositedOn: "2026-10-08",
+      bankAccountId: checking,
+      gifts: [{ donationIds: [g1, g2], donationBatchId: batch }]
+    });
+    assert.equal(dep.totalCents, 32550);
+    depositEntry = dep.entryNumber;
+    assert.deepEqual((await ok("GET", "/deposits/waiting", treasurer)).batches, []);
+    const twice = await call("POST", "/deposits", treasurer, { depositedOn: "2026-10-08", bankAccountId: checking, gifts: [{ donationIds: [g1] }] });
+    assert.equal(twice.status, 400);
+    assert.equal(twice.body.error.code, "ALREADY_DEPOSITED");
+
+    const home = await ok("GET", "/home", treasurer);
+    assert.equal(home.money.find((m: { code: string }) => m.code === "1000").balanceCents, 32550);
+    assert.equal(home.toDo.undepositedCount, 0);
+    const posted = home.recent.find((e: { entryNumber: number }) => e.entryNumber === depositEntry);
+    assert.match(posted.postedBy, /^Pat Treasurer \(USR00000001\)$/);
+    assert.equal(posted.amountCents, 32550);
+  });
+
+  it("the bank file comes in, the deposit matches its line, and a bank fee is added from its line", async () => {
+    const bank = await ok("POST", "/bank/accounts", treasurer, { accountId: checking, name: "First Bank checking", last4: "4821" });
+    bankAccountId = bank.id;
+    const csv = "Date,Description,Amount\n10/08/2026,DEPOSIT,325.50\n10/15/2026,MONTHLY SERVICE FEE,-12.00\n";
+    const imp = await ok("POST", `/bank/accounts/${bankAccountId}/import`, treasurer, { fileName: "october.csv", text: csv, mapping: { date: "Date", description: "Description", amount: "Amount", dateOrder: "MDY" } });
+    assert.equal(imp.added, 2);
+    assert.equal(imp.matched, 1, "the deposit is the only item that fits its line, so it matches by itself");
+
+    let lines = await ok("GET", `/bank/accounts/${bankAccountId}/lines`, treasurer);
+    assert.equal(lines.lines.length, 1);
+    assert.equal(lines.lines[0].description, "MONTHLY SERVICE FEE");
+    const fee = lines.lines[0].id;
+    const all = await ok("GET", `/bank/accounts/${bankAccountId}/lines?show=all`, treasurer);
+    const depositLine = all.lines.find((l: { description: string }) => l.description === "DEPOSIT");
+    assert.equal(depositLine.matches[0].entryNumber, depositEntry);
+
+    // Unmatch and match by hand, the way the screen does it.
+    await ok("POST", `/bank/lines/${depositLine.id}/unmatch`, treasurer);
+    lines = await ok("GET", `/bank/accounts/${bankAccountId}/lines`, treasurer);
+    assert.equal(lines.lines.length, 2);
+    const item = lines.openItems.find((i: { amountCents: number }) => i.amountCents === 32550);
+    await ok("POST", `/bank/lines/${depositLine.id}/match`, treasurer, { items: [{ entryId: item.entryId }] });
+
+    const chart = await ok("GET", "/chart", treasurer);
+    const bankFees = chart.accounts.find((a: { code: string }) => a.code === "5500").id;
+    const general = chart.funds.find((f: { name: string }) => f.name === "General").id;
+    await ok("POST", `/bank/lines/${fee}/post`, treasurer, { accountId: bankFees, fundId: general });
+    lines = await ok("GET", `/bank/accounts/${bankAccountId}/lines`, treasurer);
+    assert.deepEqual(lines.lines, []);
+    assert.deepEqual(lines.openItems, []);
+    assert.equal((await ok("GET", "/home", treasurer)).money.find((m: { code: string }) => m.code === "1000").balanceCents, 31350);
+  });
+
+  it("another church can't see or touch any of it", async () => {
+    const stranger = token(other, "close");
+    await ok("POST", "/setup", stranger, {});
+    assert.deepEqual((await ok("GET", "/deposits", stranger)), []);
+    assert.equal((await ok("GET", "/home", stranger)).recent.length, 0);
+    assert.equal((await call("GET", `/bank/accounts/${bankAccountId}/lines`, stranger)).status, 404);
+    const deposits = await ok("GET", "/deposits", treasurer);
+    const stolen = await call("POST", `/deposits/${deposits[0].id}/void`, stranger, { reason: "not mine" });
+    assert.notEqual(stolen.status, 200);
+    const mine = await ok("GET", "/deposits", treasurer);
+    assert.equal(mine[0].voidEntryId, null, "the deposit still stands");
+    const entries = await ok("GET", "/entries", treasurer);
+    assert.equal((await call("GET", `/entries/${entries[0].id}`, stranger)).status, 404);
+    // Posting with this church's bank account into the other church's books is refused.
+    const cross = await call("POST", "/deposits", stranger, { depositedOn: "2026-10-09", bankAccountId: checking, other: [] });
+    assert.equal(cross.status, 400);
+  });
+
+  it("closes October, then refuses anything dated in it, with a message a treasurer can read", async () => {
+    const review = await ok("GET", "/close/review?through=2026-10-31", treasurer);
+    assert.equal(review.canClose, true);
+    assert.equal(review.checks.find((c: { key: string }) => c.key === "ledger").status, "ok");
+    const first = await call("POST", "/close", treasurer, { throughDate: "2026-10-31" });
+    if (first.status !== 200) {
+      assert.equal(first.body.error.code, "WARNINGS");
+      await ok("POST", "/close", treasurer, { throughDate: "2026-10-31", acceptWarnings: true });
+    }
+    assert.equal((await ok("GET", "/status", treasurer)).settings.lockedThroughDate, "2026-10-31");
+    const chart = await ok("GET", "/chart", treasurer);
+    const other4900 = chart.accounts.find((a: { code: string }) => a.code === "4900").id;
+    const general = chart.funds.find((f: { name: string }) => f.name === "General").id;
+    const closed = await call("POST", "/deposits", treasurer, { depositedOn: "2026-10-20", bankAccountId: checking, other: [{ accountId: other4900, fundId: general, amountCents: 5000, memo: "Hall rent" }] });
+    assert.equal(closed.status, 400);
+    assert.match(closed.body.error.message, /closed/i);
+    await ok("POST", "/deposits", treasurer, { depositedOn: "2026-11-02", bankAccountId: checking, other: [{ accountId: other4900, fundId: general, amountCents: 5000, memo: "Hall rent" }] });
+    const history = await ok("GET", "/close/history", treasurer);
+    assert.equal(history[0].action, "close");
+    assert.match(history[0].doneBy, /Pat Treasurer/);
+    const funds = await ok("GET", "/reports/funds?from=2026-10-01&to=2026-11-30", treasurer);
+    assert.equal(funds.funds.find((f: { name: string }) => f.name === "Missions").closingCents, 5000);
+    assert.equal(funds.funds.find((f: { name: string }) => f.name === "General").closingCents, 27550 - 1200 + 5000);
+  });
+});
+
+describe("accounting router rules (no database)", () => {
+  it("edit and close include view; view alone can't record or close", () => {
+    const user = (keys: string[]) => ({ checkAccess: (p: { contentType: string; action: string }) => keys.includes(`${p.contentType}__${p.action}`) }) as Pick<AuthenticatedUser, "checkAccess">;
+    assert.equal(allowed(user([]), "view"), false);
+    assert.equal(allowed(user(["Accounting__Edit"]), "view"), true);
+    assert.equal(allowed(user(["Accounting__Close"]), "view"), true);
+    assert.equal(allowed(user(["Accounting__View"]), "edit"), false);
+    assert.equal(allowed(user(["Accounting__Edit"]), "close"), false);
+    assert.equal(allowed(user(["Donations__Edit"]), "view"), false);
+  });
+
+  it("a ledger refusal is shown as written; anything else is hidden", () => {
+    assert.deepEqual(errorReply(new LedgerError("PERIOD_LOCKED", "the books are closed through 2026-10-31")), { status: 400, body: { error: { code: "PERIOD_LOCKED", message: "the books are closed through 2026-10-31" } } });
+    assert.equal(errorReply(new LedgerError("NOT_FOUND", "no such bank line for this church")).status, 404);
+    const hidden = errorReply(new Error("ER_ACCESS_DENIED for user root@10.0.0.4"));
+    assert.equal(hidden.status, 500);
+    assert.doesNotMatch(JSON.stringify(hidden.body), /root|10\.0/);
+  });
+
+  it("names who acted, within the column's 100 characters", () => {
+    assert.equal(whoIs({ id: "USR00000001", firstName: "Pat", lastName: "Treasurer", email: "p@x.org" }), "Pat Treasurer (USR00000001)");
+    assert.equal(whoIs({ id: "USR00000001", firstName: "", lastName: "", email: "p@x.org" }), "p@x.org (USR00000001)");
+    assert.ok(whoIs({ id: "USR00000001", firstName: "x".repeat(300), lastName: "", email: "" }).length <= 100);
+  });
+
+  it("answers 503, not a crash, on a server with no accounting database", async () => {
+    setAccountingPoolsForTests({});
+    const app = express();
+    app.use("/accounting", createAccountingRouter({ authenticate: async (req) => fakeUser(req.headers.authorization) }));
+    const s = app.listen(0);
+    try {
+      const res = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/accounting/status`, { headers: { authorization: `Bearer ${token("CHURCH00001", "view")}` } });
+      assert.equal(res.status, 503);
+    } finally { await new Promise((r) => s.close(r)); }
+  });
+
+  it("an auth check that throws reads as not logged in, never as a server error", async () => {
+    const app = express();
+    app.use("/accounting", createAccountingRouter({ authenticate: async () => { throw new Error("jwt malformed"); } }));
+    const s = app.listen(0);
+    try {
+      const res = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/accounting/status`);
+      assert.equal(res.status, 401);
+    } finally { await new Promise((r) => s.close(r)); }
+  });
+
+  it("month ends", () => {
+    assert.equal(monthEnd("2027-02-10"), "2027-02-28");
+    assert.equal(monthEnd("2028-02-10"), "2028-02-29");
+    assert.equal(monthEnd("2027-12-31"), "2027-12-31");
+  });
+});

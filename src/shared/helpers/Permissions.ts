@@ -21,6 +21,9 @@ export class Permissions extends BasePermissions {
 
   static donations = { viewSummary: { contentType: "Donations", action: "View Summary" }, edit: { contentType: "Donations", action: "Edit" }, enter: { contentType: "Donations", action: "Enter" }, view: { contentType: "Donations", action: "View" } };
 
+  // Fund accounting (Flock & Fund): View reads the books, Edit records money, Close closes and reopens months and voids records.
+  static accounting = { view: { contentType: "Accounting", action: "View" }, edit: { contentType: "Accounting", action: "Edit" }, close: { contentType: "Accounting", action: "Close" } };
+
   static settings = { edit: { contentType: "Settings", action: "Edit" }, view: { contentType: "Settings", action: "View" } };
 
   static content = { edit: { contentType: "Content", action: "Edit" } };
@@ -54,6 +57,10 @@ export const permissionsList: IPermission[] = [
   { apiName: "GivingApi", section: "Settings", action: "Edit", displaySection: "Donations", displayAction: "Edit Settings" },
   { apiName: "GivingApi", section: "Donations", action: "View Summary", displaySection: "Donations", displayAction: "View Donation Summaries" },
   { apiName: "GivingApi", section: "Donations", action: "View", displaySection: "Donations", displayAction: "View Donations" },
+
+  { apiName: "GivingApi", section: "Accounting", action: "View", displaySection: "Accounting", displayAction: "View the Books" },
+  { apiName: "GivingApi", section: "Accounting", action: "Edit", displaySection: "Accounting", displayAction: "Record Deposits, Payments and Bank Matches" },
+  { apiName: "GivingApi", section: "Accounting", action: "Close", displaySection: "Accounting", displayAction: "Close Months, Reopen and Void" },
 
   { apiName: "MembershipApi", section: "Forms", action: "Admin", displaySection: "Forms and Plans", displayAction: "Form Admin" },
   { apiName: "MembershipApi", section: "Forms", action: "Edit", displaySection: "Forms and Plans", displayAction: "Edit Forms" },
@@ -101,7 +108,7 @@ export interface IPermission {
 
 export type ApiName = "MembershipApi" | "GivingApi" | "AttendanceApi" | "MessagingApi" | "DoingApi" | "ContentApi" | "LessonsApi";
 
-export type DisplaySection = "People and Groups" | "Donations" | "Attendance" | "Forms and Plans" | "Content" | "Messaging" | "Lessons" | "Tasks";
+export type DisplaySection = "People and Groups" | "Donations" | "Accounting" | "Attendance" | "Forms and Plans" | "Content" | "Messaging" | "Lessons" | "Tasks";
 
 export type ContentType =
   | "Roles"
@@ -117,6 +124,7 @@ export type ContentType =
   | "Group Members"
   | "Groups"
   | "Donations"
+  | "Accounting"
   | "Attendance"
   | "Chat"
   | "Content"
@@ -130,4 +138,4 @@ export type ContentType =
   | "Schedules"
   | "Calendars";
 
-export type Actions = "Admin" | "Edit" | "Enter" | "View" | "Send" | "Edit Self" | "View Members" | "View Names" | "View Summary" | "Checkin" | "Host" | "Edit Settings" | "View Confidential Notes";
+export type Actions = "Admin" | "Edit" | "Close" | "Enter" | "View" | "Send" | "Edit Self" | "View Members" | "View Names" | "View Summary" | "Checkin" | "Host" | "Edit Settings" | "View Confidential Notes";

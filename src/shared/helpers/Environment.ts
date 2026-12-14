@@ -216,8 +216,9 @@ export class Environment extends EnvironmentBase {
   }
 
   static async initializeDatabaseConnections(_config: EnvironmentConfigFile) {
+    // "accounting" (Flock & Fund) is optional: without ACCOUNTING_CONNECTION_STRING its routes answer 503.
     const modules = [
-      "membership", "attendance", "content", "giving", "messaging", "doing", "reporting", "commons"
+      "membership", "attendance", "content", "giving", "messaging", "doing", "reporting", "commons", "accounting"
     ];
 
     // Special case: DoingApi needs access to membership database

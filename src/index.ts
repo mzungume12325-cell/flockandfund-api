@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { Environment } from "./shared/helpers/Environment.js";
 import { KyselyPool } from "./shared/infrastructure/KyselyPool.js";
 import { startRailwayCron } from "./shared/infrastructure/RailwayCron.js";
+import { startAccountingJobs } from "./modules/accounting/index.js";
 import { fileURLToPath } from "url";
 
 // Load .env for local dev. In Lambda there is no .env file; dotenv returns silently.
@@ -23,6 +24,7 @@ const startServer = async () => {
       const { SocketHelper } = await import("./modules/messaging/helpers/SocketHelper.js");
       SocketHelper.attachToServer(server);
       startRailwayCron();
+      startAccountingJobs();
     }
 
     // Graceful shutdown — single handler for all cleanup
