@@ -258,11 +258,20 @@ function prevMonthEnd(iso: string) {
 async function undepositedRows(ctx: Ctx) {
   const account = await ctx.db.selectFrom("acctAccounts").select("id").where("churchId", "=", ctx.churchId).where("systemRole", "=", "undeposited_funds").executeTakeFirst();
   if (!account) return [];
-  // What the ledger still holds in Undeposited funds for each gift. A deposited gift nets to zero.
-  const rows = await ctx.db.selectFrom("acctJournalLines").select(["donationId", (eb) => eb.fn.sum<string>("amountCents").as("s")])
+  // What the ledger still holds in Undeposited funds for each gift, fund by fund. A deposited gift nets to zero.
+  const rows = await ctx.db.selectFrom("acctJournalLines").select(["donationId", "fundId", (eb) => eb.fn.sum<string>("amountCents").as("s")])
     .where("churchId", "=", ctx.churchId).where("accountId", "=", account.id).where("donationId", "is not", null)
-    .groupBy("donationId").having((eb) => eb.fn.sum("amountCents"), ">", 0).execute();
-  return rows.map((r) => ({ donationId: r.donationId!, cents: Number(r.s) }));
+    .groupBy(["donationId", "fundId"]).execute();
+  const gifts = new Map<string, { donationId: string; cents: number; funds: { fundId: string; cents: number }[] }>();
+  for (const r of rows) {
+    const cents = Number(r.s);
+    if (!cents) continue;
+    const g = gifts.get(r.donationId!) ?? { donationId: r.donationId!, cents: 0, funds: [] };
+    g.cents += cents;
+    g.funds.push({ fundId: r.fundId, cents });
+    gifts.set(r.donationId!, g);
+  }
+  return [...gifts.values()].filter((g) => g.cents > 0);
 }
 
 async function undepositedTotals(ctx: Ctx) {
@@ -316,6 +325,7 @@ export async function undeposited(ctx: Ctx) {
     group.gifts.push({
       donationId: r.donationId,
       cents: r.cents,
+      funds: r.funds,
       date: g?.donationDate ? String(g.donationDate).slice(0, 10) : null,
       method: (g?.method as string | null) ?? null,
       methodDetails: (g?.methodDetails as string | null) ?? null,

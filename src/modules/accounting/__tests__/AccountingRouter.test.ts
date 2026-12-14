@@ -169,6 +169,8 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
     assert.equal(waiting.batches[0].name, "Sunday October 4");
     assert.equal(waiting.batches[0].totalCents, 32550);
     assert.equal(waiting.batches[0].gifts.find((g: { donationId: string }) => g.donationId === g1).from, "Dana Giver");
+    const split = waiting.batches[0].gifts.find((g: { donationId: string }) => g.donationId === g1).funds.map((f: { cents: number }) => f.cents);
+    assert.deepEqual(split.sort((p: number, q: number) => p - q), [5000, 20000]);
 
     const chart = await ok("GET", "/chart", treasurer);
     checking = chart.accounts.find((a: { code: string }) => a.code === "1000").id;
