@@ -293,10 +293,12 @@ export interface QueueRunSummary {
 }
 
 /** Post every gift whose wait is over. Run it every few seconds from one or more workers. */
-export async function runQueue(db: Kysely<AccountingDatabase>, source: GivingSource, opts: { limit?: number; now?: Date } = {}): Promise<QueueRunSummary> {
+export async function runQueue(db: Kysely<AccountingDatabase>, source: GivingSource, opts: { limit?: number; now?: Date; churchId?: string } = {}): Promise<QueueRunSummary> {
   const now = opts.now ?? new Date();
-  const due = await db.selectFrom("acctPostingQueue").selectAll()
-    .where("notBefore", "<=", utcIn(0, now)).orderBy("notBefore").limit(opts.limit ?? 200).execute();
+  // With churchId, only that church's gifts: a treasurer's refresh must not run another church's queue.
+  let q = db.selectFrom("acctPostingQueue").selectAll().where("notBefore", "<=", utcIn(0, now));
+  if (opts.churchId) q = q.where("churchId", "=", opts.churchId);
+  const due = await q.orderBy("notBefore").limit(opts.limit ?? 200).execute();
   const summary: QueueRunSummary = { done: 0, failed: 0, blocked: 0, results: [] };
 
   for (const q of due) {

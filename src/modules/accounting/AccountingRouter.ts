@@ -107,10 +107,17 @@ const b1Authenticate: Authenticate = async (req, res) => {
   return new AuthenticatedUser(principal);
 };
 
-/** Who is acting, as stored on entries: readable first, exact second. At most 100 characters. */
+/** Who is acting, as stored on entries: readable first, exact second. At most 64 characters, the most an entry keeps. */
 export function whoIs(au: Pick<AuthenticatedUser, "id" | "firstName" | "lastName" | "email">): string {
   const name = `${au.firstName ?? ""} ${au.lastName ?? ""}`.replace(/\s+/g, " ").trim() || au.email || "user";
-  return `${name.slice(0, 80)} (${au.id})`.slice(0, 100);
+  return `${name.slice(0, 48)} (${au.id})`.slice(0, 64);
+}
+
+/** What goes in the log for an unexpected error: database errors carry the whole SQL and its values (names, amounts), so only the kind, code and where it happened. */
+export function safeError(err: unknown) {
+  const e = err as { name?: string; code?: string; errno?: number; message?: string; stack?: string; sql?: string };
+  const message = e?.sql ? `database error ${e.code ?? e.errno ?? ""}`.trim() : String(e?.message ?? err).slice(0, 300);
+  return { name: e?.name, code: e?.code, message, at: String(e?.stack ?? "").split("\n").filter((l) => l.trim().startsWith("at ")).slice(0, 6).join(" | ") };
 }
 
 export function createAccountingRouter(opts: { authenticate?: Authenticate } = {}): express.Router {
@@ -131,7 +138,7 @@ export function createAccountingRouter(opts: { authenticate?: Authenticate } = {
         res.json(result ?? {});
       } catch (err) {
         const reply = errorReply(err);
-        if (reply.status === 500) console.error(`[accounting] ${method.toUpperCase()} ${path} failed:`, err);
+        if (reply.status === 500) console.error(`[accounting] ${method.toUpperCase()} ${path} failed:`, safeError(err));
         res.status(reply.status).json(reply.body);
       }
     });

@@ -334,6 +334,8 @@ export async function postBankLine(db: Kysely<AccountingDatabase>, input: {
     if (t.ignoredReason) fail("IGNORED", "this bank line is marked ignore; unignore it first");
     const already = await trx.selectFrom("acctBankMatches").select("id").where("bankTxnId", "=", t.id).executeTakeFirst();
     if (already) fail("ALREADY_MATCHED", "this bank line is already matched");
+    const start = await trx.selectFrom("acctSettings").select("cutoverDate").where("churchId", "=", input.churchId).executeTakeFirst();
+    if (start?.cutoverDate && t.txnDate <= String(start.cutoverDate).slice(0, 10)) fail("BEFORE_START", "this bank line is from before the books started, so the opening balance already includes it; mark it ignore instead");
     const a = (await getAccounts(trx, input.churchId, [input.accountId, bank.accountId]))(input.accountId, "account");
     (await getFunds(trx, input.churchId, [input.fundId]))(input.fundId, "fund");
     if (a.id === bank.accountId || a.systemRole || a.type === "net_assets") fail("BAD_ACCOUNT", `${a.name} can't be the other side of a bank line`);

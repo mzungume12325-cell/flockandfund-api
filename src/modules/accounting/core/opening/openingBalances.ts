@@ -46,6 +46,8 @@ export interface OpeningInput {
   cutoverItems?: CutoverItem[];
   /** Bank statement ending balances on the cutover day, to prove book = statement − outstanding checks + deposits in transit. Required for every account that has outstanding checks or deposits in transit. */
   statementBalances?: { accountId: string; amountCents: number }[];
+  /** Today where the church is (YYYY-MM-DD). When given, a cutover day that is not yet over is refused: the start day can never be changed. */
+  today?: string;
 }
 
 export interface OpeningResult {
@@ -65,7 +67,7 @@ const NOT_OPENABLE_ROLES = new Set(["opening_balance_equity", "gifts_needing_att
  * through it, exactly as after opening balances, so gifts dated before startDate stay out.
  * Runs once, on an empty ledger; after it, opening balances can no longer be entered.
  */
-export async function startWithoutBalances(db: Kysely<AccountingDatabase>, input: { churchId: string; startDate: string; doneBy: string }) {
+export async function startWithoutBalances(db: Kysely<AccountingDatabase>, input: { churchId: string; startDate: string; doneBy: string; today?: string }) {
   if (!isIsoDate(input.startDate)) fail("BAD_DATE", "startDate must be YYYY-MM-DD");
   const cutoverDate = addDays(input.startDate, -1);
   return db.transaction().execute(async (trx) => {
@@ -74,6 +76,7 @@ export async function startWithoutBalances(db: Kysely<AccountingDatabase>, input
     const settings = await trx.selectFrom("acctSettings").selectAll().where("churchId", "=", input.churchId).executeTakeFirst();
     if (!counter || !settings) fail("CHURCH_NOT_SET_UP", "church has no accounting set up");
     if (settings.cutoverDate) fail("ALREADY_OPENED", `the books already start after ${settings.cutoverDate}`);
+    if (input.today && input.startDate > input.today) fail("START_IN_FUTURE", "the books can't start on a day that hasn't come yet; check the year");
     if (Number(counter.value) > 0) fail("LEDGER_NOT_EMPTY", "the start day must be chosen before anything is posted; this church already has entries");
     await trx.updateTable("acctSettings").set({ cutoverDate }).where("churchId", "=", input.churchId).execute();
     await closePeriodInTransaction(trx, { churchId: input.churchId, throughDate: cutoverDate, doneBy: input.doneBy });
@@ -93,6 +96,7 @@ export async function postOpeningBalances(db: Kysely<AccountingDatabase>, input:
     const settings = await trx.selectFrom("acctSettings").selectAll().where("churchId", "=", input.churchId).executeTakeFirst();
     if (!counter || !settings) fail("CHURCH_NOT_SET_UP", "church has no accounting set up");
     if (settings.cutoverDate) fail("ALREADY_OPENED", `opening balances were already entered for ${settings.cutoverDate}`);
+    if (input.today && input.cutoverDate >= input.today) fail("START_IN_FUTURE", "opening balances are as of a day that is already over; the books can't start on a day that hasn't come yet");
     if (Number(counter.value) > 0) fail("LEDGER_NOT_EMPTY", "opening balances must be the first entry; this church already has entries");
 
     const accounts = await trx.selectFrom("acctAccounts").selectAll().where("churchId", "=", input.churchId).execute();

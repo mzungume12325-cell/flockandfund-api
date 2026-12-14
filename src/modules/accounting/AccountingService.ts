@@ -63,13 +63,16 @@ export async function status(ctx: Ctx) {
   return { enabled: true as const, settings: s, today: churchToday(s.timeZone), openingDone: !!s.cutoverDate };
 }
 
+/** A MySQL BIT column arrives as a one-byte Buffer, a TINYINT as a number, a JSON copy as true/false. */
+const isSet = (v: unknown) => (v instanceof Uint8Array ? v[0] === 1 : v === true || Number(v ?? 0) === 1);
+
 /** B1's giving funds, so the setup screen can ask how each one is restricted. */
 export async function givingFunds(ctx: Ctx) {
   if (!ctx.giving) return [];
   const rows = await ctx.giving.selectFrom("funds").select(["id", "name", "removed"]).where("churchId", "=", ctx.churchId).execute();
   const linked = await ctx.db.selectFrom("acctFunds").select(["id", "givingFundId"]).where("churchId", "=", ctx.churchId).where("givingFundId", "is not", null).execute();
   const byGiving = new Map(linked.map((f) => [f.givingFundId, f.id]));
-  return rows.filter((r) => !Number(r.removed ?? 0)).map((r) => ({ id: String(r.id), name: String(r.name ?? ""), accountingFundId: byGiving.get(String(r.id)) ?? null }));
+  return rows.filter((r) => !isSet(r.removed)).map((r) => ({ id: String(r.id), name: String(r.name ?? ""), accountingFundId: byGiving.get(String(r.id)) ?? null }));
 }
 
 export interface SetupInput {
@@ -139,7 +142,7 @@ export const addAccount = (ctx: Ctx, b: Record<string, unknown>) => createAccoun
 
 export const editAccount = (ctx: Ctx, accountId: string, b: Record<string, unknown>) => updateAccount(ctx.db, { churchId: ctx.churchId, accountId, code: str(b.code), name: str(b.name), active: typeof b.active === "boolean" ? b.active : undefined }).then(() => ({}));
 
-export const opening = (ctx: Ctx, b: Record<string, unknown>) => postOpeningBalances(ctx.db, { ...(b as unknown as OpeningInput), churchId: ctx.churchId, postedBy: ctx.who })
+export const opening = (ctx: Ctx, b: Record<string, unknown>) => settingsOf(ctx).then((s) => postOpeningBalances(ctx.db, { ...(b as unknown as OpeningInput), churchId: ctx.churchId, postedBy: ctx.who, today: churchToday(s.timeZone) }))
   .then((r) => ({ entryNumber: r.posted.entry.entryNumber, items: r.items.length }));
 
 /**
@@ -149,7 +152,7 @@ export const opening = (ctx: Ctx, b: Record<string, unknown>) => postOpeningBala
  */
 export async function start(ctx: Ctx, b: Record<string, unknown>) {
   if (Array.isArray(b.balances) && b.balances.length) await opening(ctx, b);
-  else await startWithoutBalances(ctx.db, { churchId: ctx.churchId, startDate: str(b.startDate) ?? "", doneBy: ctx.who });
+  else await startWithoutBalances(ctx.db, { churchId: ctx.churchId, startDate: str(b.startDate) ?? "", doneBy: ctx.who, today: churchToday((await settingsOf(ctx)).timeZone) });
   const gifts = ctx.giving ? await refreshGifts(ctx, { full: true }) : { posted: 0, failed: 0 };
   return { ...(await status(ctx)), gifts };
 }
@@ -168,8 +171,8 @@ export async function refreshGifts(ctx: Ctx, opts: { full?: boolean } = {}) {
   let posted = 0;
   let failed = 0;
   if (mine.length) {
-    const r = await runQueue(ctx.db, src, { limit: 2000 });
-    posted = r.results.filter((x) => x.churchId === ctx.churchId && x.action !== "error").length;
+    const r = await runQueue(ctx.db, src, { limit: 2000, churchId: ctx.churchId });
+    posted = r.results.filter((x) => x.churchId === ctx.churchId && (x.action === "posted" || x.action === "reposted" || x.action === "removed")).length;
     failed = r.results.filter((x) => x.churchId === ctx.churchId && x.action === "error").length;
   }
   return { posted, failed };

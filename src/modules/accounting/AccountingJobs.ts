@@ -1,6 +1,7 @@
 import { accountingDb, givingDb } from "./AccountingDb.js";
 import { B1GivingSource } from "./B1GivingSource.js";
 import { churchesWithAccounting } from "./AccountingService.js";
+import { safeError } from "./AccountingRouter.js";
 import { runQueue, sweepAll, sweepRecent } from "./core/gifts/giftPoster.js";
 import { releaseDueFunds } from "./core/money/transfers.js";
 import { churchToday } from "./core/close/monthClose.js";
@@ -17,7 +18,7 @@ let busy = false;
 async function guarded(label: string, fn: () => Promise<void>) {
   if (busy) return;
   busy = true;
-  try { await fn(); } catch (err) { console.error(`[accounting] ${label} failed:`, err); } finally { busy = false; }
+  try { await fn(); } catch (err) { console.error(`[accounting] ${label} failed:`, safeError(err)); } finally { busy = false; }
 }
 
 export async function postRecentGifts() {

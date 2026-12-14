@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import express from "express";
 import type { AuthenticatedUser } from "@churchapps/apihelper";
 import { setAccountingPoolsForTests } from "../AccountingDb.js";
-import { allowed, createAccountingRouter, errorReply, ROUTES, whoIs } from "../AccountingRouter.js";
+import { allowed, createAccountingRouter, errorReply, ROUTES, safeError, whoIs } from "../AccountingRouter.js";
 import { monthEnd } from "../AccountingService.js";
 import { LedgerError } from "../core/errors.js";
 import { addGift, createTestDbs, id, mysqlReachable, type TestDbs } from "./testDb.js";
@@ -331,10 +331,19 @@ describe("accounting router rules (no database)", () => {
     assert.doesNotMatch(JSON.stringify(hidden.body), /root|10\.0/);
   });
 
-  it("names who acted, within the column's 100 characters", () => {
+  it("names who acted, within the 64 characters an entry keeps", () => {
     assert.equal(whoIs({ id: "USR00000001", firstName: "Pat", lastName: "Treasurer", email: "p@x.org" }), "Pat Treasurer (USR00000001)");
     assert.equal(whoIs({ id: "USR00000001", firstName: "", lastName: "", email: "p@x.org" }), "p@x.org (USR00000001)");
-    assert.ok(whoIs({ id: "USR00000001", firstName: "x".repeat(300), lastName: "", email: "" }).length <= 100);
+    const long = whoIs({ id: "USR00000001", firstName: "x".repeat(300), lastName: "", email: "" });
+    assert.ok(long.length <= 64);
+    assert.ok(long.endsWith("(USR00000001)"), "the exact id survives a long name");
+  });
+
+  it("keeps SQL and its values out of the error log", () => {
+    const logged = JSON.stringify(safeError(Object.assign(new Error("Duplicate entry 'Jane Donor'"), { code: "ER_DUP_ENTRY", sql: "insert into x values ('Jane Donor', 50000)" })));
+    assert.ok(!logged.includes("Jane Donor") && !logged.includes("50000"));
+    assert.match(logged, /ER_DUP_ENTRY/);
+    assert.match(JSON.stringify(safeError(new Error("plain problem"))), /plain problem/);
   });
 
   it("answers 503, not a crash, on a server with no accounting database", async () => {
