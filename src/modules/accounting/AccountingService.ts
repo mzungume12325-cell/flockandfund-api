@@ -396,6 +396,33 @@ export const editPayee = (ctx: Ctx, id: string, b: Record<string, unknown>) => u
 
 export const addBankAccount = (ctx: Ctx, b: Record<string, unknown>) => createBankAccount(ctx.db, { churchId: ctx.churchId, accountId: str(b.accountId) ?? "", name: str(b.name) ?? "", last4: str(b.last4) ?? null }).then((id) => ({ id }));
 
+/**
+ * A new bank account in one step: its place in the books (the next free code after the first bank account) and
+ * the bank account itself. It starts at zero; money gets there by a transfer or a deposit.
+ */
+export async function addNewBankAccount(ctx: Ctx, b: Record<string, unknown>) {
+  const name = (str(b.name) ?? "").trim();
+  const last4 = str(b.last4)?.trim() || null;
+  if (!name || name.length > 100) fail("BAD_INPUT", "give the account a name, up to 100 characters");
+  if (last4 && !/^\d{4}$/.test(last4)) fail("BAD_INPUT", "the last 4 digits are four numbers, like 4471");
+  const taken = await ctx.db.selectFrom("acctAccounts").selectAll().where("churchId", "=", ctx.churchId).execute();
+  const linked = new Set((await ctx.db.selectFrom("acctBankAccounts").select("accountId").where("churchId", "=", ctx.churchId).execute()).map((r) => r.accountId));
+  // The starter chart already has places like Savings: a bank account of the same name uses that one.
+  const same = taken.find((a) => a.name.toLowerCase() === name.toLowerCase());
+  if (same && (same.type !== "asset" || same.systemRole || linked.has(same.id))) fail("ALREADY_EXISTS", `there is already an account called ${name}`);
+  let accountId = same?.id;
+  if (!accountId) {
+    const codes = new Set(taken.map((a) => a.code));
+    let code = 1010;
+    while (codes.has(String(code)) && code < 1990) code += 10;
+    accountId = await createAccount(ctx.db, { churchId: ctx.churchId, code: String(code), name, type: "asset" });
+  } else if (!Number(same!.active)) {
+    await updateAccount(ctx.db, { churchId: ctx.churchId, accountId, active: true });
+  }
+  const id = await createBankAccount(ctx.db, { churchId: ctx.churchId, accountId, name, last4 });
+  return { id, accountId };
+}
+
 export const importBank = (ctx: Ctx, bankAccountId: string, b: Record<string, unknown>) => importBankFile(ctx.db, { churchId: ctx.churchId, bankAccountId, fileName: str(b.fileName) ?? "", text: str(b.text) ?? "", mapping: obj(b.mapping) as unknown as CsvMapping, importedBy: ctx.who });
 
 /**

@@ -254,6 +254,17 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
     await ok("POST", "/transfers", treasurer, { movedOn: "2026-10-20", fromAccountId: bank, fromFundId: other.id, toAccountId: bank, toFundId: general, amountCents: 2500, reason: "Moved back" });
   });
 
+  it("adds a bank account in one step, and refuses a second one of the same name", async () => {
+    assert.equal((await call("POST", "/bank/accounts/new", token(grace, "view"), { name: "Reserve" })).status, 403);
+    assert.equal((await call("POST", "/bank/accounts/new", treasurer, { name: "Reserve", last4: "12" })).status, 400);
+    const made = await ok("POST", "/bank/accounts/new", treasurer, { name: "Reserve", last4: "7714" });
+    const chart = await ok("GET", "/chart", treasurer);
+    const bank = chart.bankAccounts.find((b: { id: string }) => b.id === made.id);
+    assert.deepEqual([bank.name, bank.last4, bank.accountId], ["Reserve", "7714", made.accountId]);
+    assert.equal(chart.accounts.find((a: { id: string }) => a.id === made.accountId).type, "asset");
+    assert.equal((await call("POST", "/bank/accounts/new", treasurer, { name: "reserve" })).status, 400);
+  });
+
   it("another church can't see or touch any of it", async () => {
     const stranger = token(other, "close");
     await ok("POST", "/setup", stranger, {});

@@ -68,7 +68,11 @@ export async function reviewClose(db: Kysely<AccountingDatabase>, input: { churc
     for (const b of banks) {
       const last = await db.selectFrom("acctReconciliations").select("statementEndDate").where("bankAccountId", "=", b.id).where("status", "=", "done")
         .orderBy("statementEndDate", "desc").executeTakeFirst();
-      if (!last || last.statementEndDate < through) behind.push(`${b.name}: ${last ? `reconciled through ${last.statementEndDate}` : "never reconciled"}`);
+      // An account nothing has ever gone through has no statement to check: a new, empty savings account
+      // shouldn't nag every month.
+      const used = last ?? await db.selectFrom("acctJournalLines as l").innerJoin("acctJournalEntries as e", "e.id", "l.entryId").select("l.id")
+        .where("l.churchId", "=", input.churchId).where("l.accountId", "=", b.accountId).where("e.entryDate", "<=", through).limit(1).executeTakeFirst();
+      if (used && (!last || last.statementEndDate < through)) behind.push(`${b.name}: ${last ? `reconciled through ${last.statementEndDate}` : "never reconciled"}`);
       const open = await db.selectFrom("acctBankTxns as t").select((eb) => eb.fn.countAll<string>().as("n"))
         .where("t.bankAccountId", "=", b.id).where("t.txnDate", "<=", through).where("t.ignoredReason", "is", null)
         .where((eb) => eb.not(eb.exists(eb.selectFrom("acctBankMatches as m").select("m.id").whereRef("m.bankTxnId", "=", "t.id"))))

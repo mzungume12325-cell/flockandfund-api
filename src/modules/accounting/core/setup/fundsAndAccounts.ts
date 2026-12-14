@@ -26,6 +26,13 @@ async function fundHasLines(db: Kysely<AccountingDatabase>, fundId: string) {
   return !!(await db.selectFrom("acctJournalLines").select("id").where("fundId", "=", fundId).limit(1).executeTakeFirst());
 }
 
+/** What a fund holds: its lines on bank, cash, card and other asset and liability accounts. */
+async function fundHolds(db: Kysely<AccountingDatabase>, fundId: string): Promise<number> {
+  const row = await db.selectFrom("acctJournalLines as l").innerJoin("acctAccounts as a", "a.id", "l.accountId")
+    .select((eb) => eb.fn.sum<string>("l.amountCents").as("s")).where("l.fundId", "=", fundId).where("a.type", "in", ["asset", "liability"]).executeTakeFirst();
+  return Number(row?.s ?? 0);
+}
+
 function checkFundRules(f: { restriction: Restriction; boardDesignated: boolean; releaseDate: string | null }) {
   if (f.boardDesignated && f.restriction !== "without_donor") {
     throw new LedgerError("BAD_FUND", "a board-designated fund holds the church's own money, so it is 'without donor restriction'");
@@ -119,6 +126,9 @@ export async function updateFund(db: Kysely<AccountingDatabase>, input: UpdateFu
     if (next.restriction !== "without_donor" || next.boardDesignated) {
       throw new LedgerError("GENERAL_FUND", "the General fund is the church's unrestricted money; it can't be donor-restricted or board-designated");
     }
+  }
+  if (input.active === false && Number(fund.active) && await fundHolds(db, fund.id) !== 0) {
+    throw new LedgerError("FUND_HAS_MONEY", `${fund.name} still holds money. Move or spend it first, then stop using the fund.`);
   }
   await db.updateTable("acctFunds").set({
     name: input.name !== undefined ? text(input.name, 100, "name", true)! : fund.name,

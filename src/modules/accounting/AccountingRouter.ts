@@ -56,6 +56,7 @@ export const ROUTES: Route[] = [
   ["post", "/payees/:id", "edit", (c, r) => svc.editPayee(c, r.params.id, r.body)],
 
   ["post", "/bank/accounts", "edit", (c, r) => svc.addBankAccount(c, r.body)],
+  ["post", "/bank/accounts/new", "edit", (c, r) => svc.addNewBankAccount(c, r.body)],
   ["post", "/bank/accounts/:id/import", "edit", (c, r) => svc.importBank(c, r.params.id, r.body)],
   ["get", "/bank/accounts/:id/lines", "view", (c, r) => svc.bankLines(c, r.params.id, q(r, "show"))],
   ["post", "/bank/lines/:id/match", "edit", (c, r) => svc.matchLine(c, r.params.id, r.body)],
