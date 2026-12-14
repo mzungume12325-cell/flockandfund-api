@@ -18,7 +18,7 @@ export function protectedResourceMetadata() {
     authorization_servers: [apiRoot()],
     scopes_supported: listAllScopes(),
     bearer_methods_supported: ["header"],
-    resource_name: "B1"
+    resource_name: "Flock & Fund"
   };
 }
 

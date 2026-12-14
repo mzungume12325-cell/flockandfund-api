@@ -75,7 +75,7 @@ export class CheckinController extends AttendanceBaseController {
 
     const result = await getMessagingModuleGateway().sendBulkText(churchId, eligible, message, context);
     if (!result.ok && result.reason === "no_provider") {
-      return this.json({ error: "No SMS provider configured. Set one up in B1Admin Texting settings." }, 400);
+      return this.json({ error: "No SMS provider configured. Set one up under Settings, Texting." }, 400);
     }
     return { sent: result.sent ?? 0, failed: result.failed ?? 0, skippedOptedOut, skippedNoPhone };
   }

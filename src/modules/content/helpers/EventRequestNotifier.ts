@@ -30,7 +30,7 @@ export class EventRequestNotifier {
       const people = await getMembershipModuleGateway().loadPeople(churchId, [requesterId]);
       const name = people.find((p) => p.id === requesterId)?.displayName || "Someone";
       const message = `${name} requested an event: "${event.title || "Untitled"}"`;
-      const root = (Environment.b1AdminRoot || "https://admin.b1.church").replace(/\/$/, "");
+      const root = (Environment.b1AdminRoot || "https://admin.flockandfund.com").replace(/\/$/, "");
       const link = `${root}/calendars/approvals?request=${event.id}`;
       await NotificationService.createNotifications(approverIds, churchId, "event", event.id, message, link, requesterId);
     } catch (e) {

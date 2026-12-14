@@ -388,7 +388,7 @@ describe("PlanHelper.notifyLeadersOfResponse", () => {
 
   it("links the leader notification to the real plan route, not the non-existent /my/plans", async () => {
     await PlanHelper.notifyLeadersOfResponse("c1", accepted, buildRepos() as Repos);
-    assert.equal((notifyMock.mock.calls[0].arguments[5] as string), "https://demo.b1.church/mobile/plans/plan1");
+    assert.equal((notifyMock.mock.calls[0].arguments[5] as string), "https://demo.flockandfund.com/mobile/plans/plan1");
   });
 
   it("does nothing when the plan has no ministry", async () => {

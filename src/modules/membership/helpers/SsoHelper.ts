@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { FileStorageHelper, AwsHelper } from "@churchapps/apihelper";
 import { Environment } from "../../../shared/helpers/Environment.js";
+import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
 import { InternalEventBus } from "../../../shared/events/InternalEventBus.js";
 import { UserChurchHelper } from "./UserChurchHelper.js";
 import type { Repos } from "../repositories/index.js";
@@ -90,7 +91,7 @@ export class SsoHelper {
     if (host === "localhost" || host === "127.0.0.1") return ["dev", "local", "docker"].includes(Environment.currentEnvironment);
     // ponytail: tenant subdomains run church-authored JS, so a hostile church site can still receive a token here;
     // select_account in buildAuthorizeUrl blocks the silent redirect. Real fix: church-scoped tokens (see .notes/vulnerabilities.md C2).
-    if ((host === "b1.church" || host.endsWith(".b1.church")) && url.protocol === "https:") return true;
+    if (AppUrlHelper.isSiteHost(host) && url.protocol === "https:") return true;
 
     const allowed = (Environment.ssoAllowedOrigins || "")
       .split(",")

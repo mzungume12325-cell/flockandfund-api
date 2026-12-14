@@ -43,7 +43,7 @@ describe("DunningHelper", () => {
       assert.deepEqual(to, "donor@test");
       assert.deepEqual(appName, "Grace Church");
       assert.ok(subject.includes("Recurring Donation"));
-      assert.ok(contents.includes("https://grace.b1.church/mobile/donate"));
+      assert.ok(contents.includes("https://grace.flockandfund.com/mobile/donate"));
       assert.ok(!contents.includes("/member/donate"));
 
       const logged = repos.eventLog.save.mock.calls[0].arguments[0];
@@ -76,7 +76,7 @@ describe("DunningHelper", () => {
       const [, to, , , subject, contents] = sendTransactional.mock.calls[0].arguments as string[];
       assert.deepEqual(to, "donor@test");
       assert.ok(subject.includes("Canceled"));
-      assert.ok(contents.includes("https://grace.b1.church/mobile/donate"));
+      assert.ok(contents.includes("https://grace.flockandfund.com/mobile/donate"));
       assert.deepEqual(repos.eventLog.save.mock.calls[0].arguments[0].providerId, "sub_1:canceled");
 
       repos.eventLog.loadByProviderId.mock.mockImplementation(async () => ({ id: "log1" }));

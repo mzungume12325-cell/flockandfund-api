@@ -69,7 +69,7 @@ const chargeBody = (extra: Partial<ChargeRequest> = {}): ChargeRequest => ({
 });
 
 async function getPass(churchId = "CHU1") {
-  axios.post.mock.mockImplementation(async () => ({ data: { success: true, hostname: "grace.b1.church" } }));
+  axios.post.mock.mockImplementation(async () => ({ data: { success: true, hostname: "grace.flockandfund.com" } }));
   const result = await captchaVerify({ token: "t", churchId });
   return result.pass;
 }

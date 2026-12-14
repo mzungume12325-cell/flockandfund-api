@@ -443,7 +443,7 @@ export class UserController extends MembershipBaseController {
 
             if (Environment.emailOnRegistration) {
               const emailBody = "Name: " + UserHelper.escapeHtml(register.firstName) + " " + UserHelper.escapeHtml(register.lastName) + "<br/>Email: " + UserHelper.escapeHtml(register.email) + "<br/>App: " + UserHelper.escapeHtml(register.appName);
-              emailPromises.push(TransactionalEmailHelper.sendTransactional(Environment.supportEmail, Environment.supportEmail, "B1", Environment.b1AdminRoot, "New User Registration", emailBody));
+              emailPromises.push(TransactionalEmailHelper.sendTransactional(Environment.supportEmail, Environment.supportEmail, "Flock & Fund", Environment.b1AdminRoot, "New User Registration", emailBody));
             }
             await Promise.all(emailPromises);
             console.log("Register: emails", Date.now() - emailStart, "ms");

@@ -354,9 +354,9 @@ async function decide(trx: Trx, ctx: {
     if (ctx.donationId) {
       return { basis: "gift", lines: feeLines(row, kind, a, general), memo: `Stripe fees on gift ${ctx.donationId} (${row.chargeId})`, problem: null, donationId: ctx.donationId };
     }
-    if (ctx.lookupError) return { wait: `Couldn't read B1 to find the gift for charge ${row.chargeId}: ${ctx.lookupError}` };
-    if (age >= UNASSIGNED_AFTER_MS) return unassigned(`B1 has no gift for charge ${row.chargeId}: assign it (an event registration, a charge made in Stripe's Dashboard...)`);
-    return { wait: `Waiting for B1 to record the gift for charge ${row.chargeId}` };
+    if (ctx.lookupError) return { wait: `Couldn't read giving to find the gift for charge ${row.chargeId}: ${ctx.lookupError}` };
+    if (age >= UNASSIGNED_AFTER_MS) return unassigned(`Giving has no gift for charge ${row.chargeId}: assign it (an event registration, a charge made in Stripe's Dashboard...)`);
+    return { wait: `Waiting for giving to record the gift for charge ${row.chargeId}` };
   }
 
   if (kind === "refund" || kind === "dispute") {
@@ -370,13 +370,13 @@ async function decide(trx: Trx, ctx: {
         : !charge ? `its charge ${row.chargeId} hasn't arrived from Stripe` : `its charge ${row.chargeId} hasn't posted yet`;
       return pastWait ? unassigned(`${what} posted without its gift because ${why}: assign it`) : { wait: `Waiting: ${why}` };
     }
-    if (!charge.donationId) return unassigned(`${what} of charge ${row.chargeId}, which has no B1 gift: assign it`);
+    if (!charge.donationId) return unassigned(`${what} of charge ${row.chargeId}, which has no giving record: assign it`);
     const giftEntry = await giftEntryId(trx, ctx.churchId, charge.donationId);
     if (!giftEntry) {
       // A gift from before go-live is in the opening balances and never posts: nothing to wait for.
-      if (charge.status === "before_go_live") return unassigned(`${what} of B1 gift ${charge.donationId}, from before go-live (it is in the opening balances): assign it`);
-      return pastWait ? unassigned(`${what} posted without its gift because B1 gift ${charge.donationId} isn't on the books: assign it`)
-        : { wait: `Waiting for B1 gift ${charge.donationId} to post` };
+      if (charge.status === "before_go_live") return unassigned(`${what} of giving record ${charge.donationId}, from before go-live (it is in the opening balances): assign it`);
+      return pastWait ? unassigned(`${what} posted without its gift because giving record ${charge.donationId} isn't on the books: assign it`)
+        : { wait: `Waiting for giving record ${charge.donationId} to post` };
     }
     // Spread over the gift as it is on the books: each fund's income (and the donor-covered fee in
     // General), by its share of the gift.
@@ -576,7 +576,7 @@ async function processTxn(db: Db, lookup: StripeGiftLookup, churchId: string, ro
     if (kind === "charge" && !donationId && row.chargeId) {
       try {
         const found = await lookup.donationForCharge(churchId, { chargeId: row.chargeId, paymentIntentId: row.paymentIntentId, invoiceId: row.invoiceId });
-        if (found !== null && (typeof found !== "string" || !ID.test(found))) lookupError = `B1 returned ${JSON.stringify(found)}, not a donation id`;
+        if (found !== null && (typeof found !== "string" || !ID.test(found))) lookupError = `Giving returned ${JSON.stringify(found)}, not a donation id`;
         else donationId = found;
       } catch (err) {
         lookupError = msg(err);
@@ -638,12 +638,12 @@ async function processTxn(db: Db, lookup: StripeGiftLookup, churchId: string, ro
     if (row.entryId) {
       const reversed = await trx.selectFrom("acctJournalEntries").select("id").where("reversesEntryId", "=", row.entryId).forShare().executeTakeFirst();
       if (!reversed) {
-        await reverseEntryInTransaction(trx, { churchId, entryId: row.entryId, postedBy: POSTED_BY, memo: "Stripe activity matched to its B1 gift", idempotencyKey: `reversal:${row.entryId}` });
+        await reverseEntryInTransaction(trx, { churchId, entryId: row.entryId, postedBy: POSTED_BY, memo: "Stripe activity matched to its giving record", idempotencyKey: `reversal:${row.entryId}` });
       }
       if (row.payoutId) {
         const p = await trx.selectFrom("acctPayouts").select(["entryId"]).where("churchId", "=", churchId).where("stripePayoutId", "=", row.payoutId).executeTakeFirst();
         if (p?.entryId) {
-          await raiseAlert(trx, churchId, REPOST_ALERT, `Stripe ${row.type} ${row.sourceId ?? row.stripeTxnId} was matched to B1 gift ${d.donationId} after payout ${row.payoutId} posted, so that payout's split between funds used Unassigned Stripe activity. Check the Stripe balance by fund and move money between funds if needed.`);
+          await raiseAlert(trx, churchId, REPOST_ALERT, `Stripe ${row.type} ${row.sourceId ?? row.stripeTxnId} was matched to giving record ${d.donationId} after payout ${row.payoutId} posted, so that payout's split between funds used Unassigned Stripe activity. Check the Stripe balance by fund and move money between funds if needed.`);
         }
       }
     }
@@ -841,8 +841,8 @@ async function processPayout(db: Db, churchId: string, payoutRowId: string, now:
       if (w) return wait(w);
       fromOpening = acc.fromOpening;
       if (acc.missing.length) {
-        if (now.getTime() - utcToMs(p.createdAt) < GIFT_WAIT_MS) return wait(`Waiting for B1 gift ${acc.missing.join(", ")} to post`);
-        notes.push(`B1 gift ${acc.missing.join(", ")} wasn't on the books`);
+        if (now.getTime() - utcToMs(p.createdAt) < GIFT_WAIT_MS) return wait(`Waiting for giving record ${acc.missing.join(", ")} to post`);
+        notes.push(`giving record ${acc.missing.join(", ")} wasn't on the books`);
       }
     } else {
       // A manual payout: each fund's share of the Stripe balance on the payout's date.
@@ -891,7 +891,7 @@ async function processPayout(db: Db, churchId: string, payoutRowId: string, now:
       sourceType: "payout", sourceId: p.stripePayoutId, idempotencyKey: `payout:${p.stripePayoutId}`, postedBy: POSTED_BY, lines,
     });
     await update({ postStatus: "posted", entryId: posted.entry.id, bankAccountId: bank.id, problem: problem?.slice(0, 500) ?? null });
-    if (problem && (diff || notes.some((n) => n.startsWith("B1 gift")))) await raiseAlert(trx, churchId, MISMATCH_ALERT, `${memo}: ${problem}`);
+    if (problem && (diff || notes.some((n) => n.startsWith("giving record")))) await raiseAlert(trx, churchId, MISMATCH_ALERT, `${memo}: ${problem}`);
     return true;
   });
 }

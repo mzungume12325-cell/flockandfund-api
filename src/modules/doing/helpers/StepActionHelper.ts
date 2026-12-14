@@ -204,7 +204,7 @@ export class StepActionHelper {
       recipientId,
       config.templateId,
       { email, firstName: person.firstName, lastName: person.lastName, displayName: person.displayName || task.associatedWithLabel, donorNumber: person.donorNumber },
-      church?.name || "B1",
+      church?.name || "Flock & Fund",
       config.subject,
       extras
     );
@@ -249,7 +249,7 @@ export class StepActionHelper {
     const church = await membership.loadChurch(task.churchId || "");
     const recipient = { phoneNumber: toPhone, firstName: person.firstName, lastName: person.lastName, displayName: person.displayName || task.associatedWithLabel, donorNumber: person.donorNumber };
     const extras = await DonationMergeHelper.extras(task.churchId || "", this.parseData(task).event, "text");
-    const result = await getMessagingModuleGateway().sendPersonText(task.churchId || "", recipientId, recipient, config.message, church?.name || "B1", extras);
+    const result = await getMessagingModuleGateway().sendPersonText(task.churchId || "", recipientId, recipient, config.message, church?.name || "Flock & Fund", extras);
     if (!result.ok) throw new Error(result.reason || "send failed");
     this.appendHistory(task, sentMessage);
   }
@@ -308,7 +308,7 @@ export class StepActionHelper {
     const subject = task.associatedWithLabel || task.title || "Card";
     const where = [workflow?.name, step.name].filter(Boolean).join(": ");
     const text = [where ? `${subject} — ${where}` : subject, config.message?.trim()].filter(Boolean).join(". ");
-    const link = (Environment.b1AdminRoot || "https://admin.b1.church").replace(/\/$/, "") + "/serving/tasks/" + task.id;
+    const link = (Environment.b1AdminRoot || "https://admin.flockandfund.com").replace(/\/$/, "") + "/serving/tasks/" + task.id;
     await NotificationService.createNotifications([config.personId], task.churchId || "", "task", task.id || "", text, link, undefined, { emailImmediate: true, churchAuthored: true, deliveryTitle: "Workflow: " + (step.name || "") });
     this.appendHistory(task, `Notified ${config.personLabel || "person"}`);
   }

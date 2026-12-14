@@ -8,6 +8,7 @@ import { Donation, FundDonation, DonationBatch, Subscription, SubscriptionFund, 
 import { ReceiptFund } from "../helpers/ReceiptHelper.js";
 import { ChargeRequest, DonationFundInput, DonationInterval, GatewayError, GatewayPaymentData, MembershipLookupRepos, MembershipSettingRow, SubscribeRequest } from "./types.js";
 import { Environment } from "../../../shared/helpers/Environment.js";
+import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
 import { TransactionalEmailHelper } from "../../../shared/helpers/TransactionalEmailHelper.js";
 import { DunningHelper } from "../helpers/DunningHelper.js";
 import { ReceiptHelper } from "../helpers/ReceiptHelper.js";
@@ -678,7 +679,7 @@ export class DonateController extends GivingBaseController {
   ) => {
     if (!to) return;
 
-    const domain = Environment.appEnv === "staging" ? `${church.subDomain}.staging.b1.church` : `${church.subDomain}.b1.church`;
+    const domain = AppUrlHelper.siteHost(church.subDomain || "");
 
     const recurringDonationContent =
       `
@@ -796,8 +797,8 @@ export class DonateController extends GivingBaseController {
           return { response: "robot" };
         }
 
-        // if google's response already includes b1.church in hostname property, no need to check in the DB then
-        if (data.hostname === "b1.church" || data.hostname.endsWith(".b1.church")) {
+        // if google's response is for one of our own hosted addresses, no need to check in the DB then
+        if (AppUrlHelper.isSiteHost(data.hostname)) {
           return human();
         }
 
@@ -870,7 +871,7 @@ export class DonateController extends GivingBaseController {
     if (DonateController.isLocalHost(domain)) return true;
     try {
       const church = (await Axios.get(Environment.membershipApi + "/churches/lookup/?id=" + churchId)).data;
-      if (church?.subDomain && domain === church.subDomain.toLowerCase() + ".b1.church") return true;
+      if (church?.subDomain && domain === AppUrlHelper.siteHost(church.subDomain)) return true;
     } catch (e) {
       console.error("Church lookup failed during domain registration", e);
       return false;

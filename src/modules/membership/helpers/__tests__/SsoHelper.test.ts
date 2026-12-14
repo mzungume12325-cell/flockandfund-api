@@ -25,27 +25,27 @@ before(() => {
 
 describe("SsoHelper state JWT", () => {
   it("round-trips a valid state token", () => {
-    const token = SsoHelper.createState("https://church.b1.church/login");
+    const token = SsoHelper.createState("https://church.flockandfund.com/login");
     const payload = SsoHelper.verifyState(token);
-    assert.equal(payload?.returnUrl, "https://church.b1.church/login");
+    assert.equal(payload?.returnUrl, "https://church.flockandfund.com/login");
     assert.equal(typeof payload?.nonce, "string");
     assert.ok(payload?.nonce.length > 0);
   });
 
   it("rejects a tampered token", () => {
-    const token = SsoHelper.createState("https://church.b1.church/login");
+    const token = SsoHelper.createState("https://church.flockandfund.com/login");
     const tampered = token.slice(0, -3) + (token.slice(-3) === "AAA" ? "BBB" : "AAA");
     assert.equal(SsoHelper.verifyState(tampered), null);
   });
 
   it("rejects an expired token", () => {
-    const expired = jwt.sign({ returnUrl: "https://church.b1.church/x", nonce: "n" }, Environment.jwtSecret, { expiresIn: "-10s" });
+    const expired = jwt.sign({ returnUrl: "https://church.flockandfund.com/x", nonce: "n" }, Environment.jwtSecret, { expiresIn: "-10s" });
     assert.equal(SsoHelper.verifyState(expired), null);
   });
 
   it("rejects a token signed with the wrong secret", () => {
-    assert.equal(SsoHelper.verifyState(jwt.sign({ returnUrl: "https://church.b1.church/x", nonce: "n" }, Environment.jwtSecret, { algorithm: "HS512" })), null);
-    const forged = jwt.sign({ returnUrl: "https://church.b1.church/x", nonce: "n" }, "wrong-secret");
+    assert.equal(SsoHelper.verifyState(jwt.sign({ returnUrl: "https://church.flockandfund.com/x", nonce: "n" }, Environment.jwtSecret, { algorithm: "HS512" })), null);
+    const forged = jwt.sign({ returnUrl: "https://church.flockandfund.com/x", nonce: "n" }, "wrong-secret");
     assert.equal(SsoHelper.verifyState(forged), null);
   });
 });
@@ -55,9 +55,9 @@ describe("SsoHelper.validateReturnUrl", () => {
     assert.equal(await SsoHelper.validateReturnUrl("https://evil.com/login"), false);
   });
 
-  it("accepts *.b1.church hosts", async () => {
-    assert.equal(await SsoHelper.validateReturnUrl("https://grace.b1.church/login"), true);
-    assert.equal(await SsoHelper.validateReturnUrl("https://b1.church/login"), true);
+  it("accepts *.flockandfund.com hosts", async () => {
+    assert.equal(await SsoHelper.validateReturnUrl("https://grace.flockandfund.com/login"), true);
+    assert.equal(await SsoHelper.validateReturnUrl("https://flockandfund.com/login"), true);
   });
 
   it("accepts localhost on any port only in dev-like environments", async () => {
@@ -68,8 +68,8 @@ describe("SsoHelper.validateReturnUrl", () => {
     assert.equal(await SsoHelper.validateReturnUrl("http://127.0.0.1:8080/x"), true);
   });
 
-  it("rejects plain-http b1.church hosts", async () => {
-    assert.equal(await SsoHelper.validateReturnUrl("http://grace.b1.church/login"), false);
+  it("rejects plain-http flockandfund.com hosts", async () => {
+    assert.equal(await SsoHelper.validateReturnUrl("http://grace.flockandfund.com/login"), false);
   });
 
   it("accepts a configured SSO_ALLOWED_ORIGINS entry", async () => {
@@ -77,7 +77,7 @@ describe("SsoHelper.validateReturnUrl", () => {
   });
 
   it("rejects non-http(s) protocols and garbage", async () => {
-    assert.equal(await SsoHelper.validateReturnUrl("ftp://grace.b1.church/x"), false);
+    assert.equal(await SsoHelper.validateReturnUrl("ftp://grace.flockandfund.com/x"), false);
     assert.equal(await SsoHelper.validateReturnUrl("not a url"), false);
     assert.equal(await SsoHelper.validateReturnUrl(""), false);
   });
@@ -224,11 +224,11 @@ describe("SsoHelper.findOrCreateUser", () => {
 
 describe("SsoHelper.appendParam", () => {
   it("adds a query string when none exists", () => {
-    assert.equal(SsoHelper.appendParam("https://x.b1.church/login", "jwt", "abc"), "https://x.b1.church/login?jwt=abc");
+    assert.equal(SsoHelper.appendParam("https://x.flockandfund.com/login", "jwt", "abc"), "https://x.flockandfund.com/login?jwt=abc");
   });
 
   it("appends to an existing query string and encodes the value", () => {
-    assert.equal(SsoHelper.appendParam("https://x.b1.church/login?a=1", "loginError", "bad thing"), "https://x.b1.church/login?a=1&loginError=bad%20thing");
+    assert.equal(SsoHelper.appendParam("https://x.flockandfund.com/login?a=1", "loginError", "bad thing"), "https://x.flockandfund.com/login?a=1&loginError=bad%20thing");
   });
 });
 

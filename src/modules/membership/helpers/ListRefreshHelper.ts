@@ -77,7 +77,7 @@ export class ListRefreshHelper {
     const removed = await this.getNamesHtml(repos, list.churchId, "Removed", removedIds);
     const contents = `<h2>${UserHelper.escapeHtml(list.name)}</h2><p>The nightly refresh updated this list: ${addedIds.length} added, ${removedIds.length} removed.</p>${added}${removed}`;
     try {
-      await TransactionalEmailHelper.sendTransactional(TransactionalEmailHelper.fromAddress(church?.name), creator.email, "B1.church", Environment.b1AdminRoot ?? "", subject, contents, "ChurchEmailTemplate.html");
+      await TransactionalEmailHelper.sendTransactional(TransactionalEmailHelper.fromAddress(church?.name), creator.email, "Flock & Fund", Environment.b1AdminRoot ?? "", subject, contents, "ChurchEmailTemplate.html");
     } catch (e) {
       console.error(`[ListRefreshHelper] Notification email failed for list ${list.id}:`, e);
     }

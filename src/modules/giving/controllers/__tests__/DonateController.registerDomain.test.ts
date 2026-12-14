@@ -69,12 +69,12 @@ describe("DonateController register-domain", () => {
     assert.equal(GatewayService.registerPaymentMethodDomain.mock.callCount(), 0);
   });
 
-  it("registers the church's own b1.church subdomain", async () => {
+  it("registers the church's own flockandfund.com subdomain", async () => {
     mockLookups();
-    const result = await post(makeController(), { churchId: "CHU1", domain: "https://grace.b1.church/donate" });
+    const result = await post(makeController(), { churchId: "CHU1", domain: "https://grace.flockandfund.com/donate" });
     assert.deepEqual(result, { registered: true, created: true });
-    // toHaveBeenCalledWith(objectContaining({ id: "GAT1" }), "grace.b1.church")
-    assert.ok(GatewayService.registerPaymentMethodDomain.mock.calls.some(({ arguments: a }) => a.length === 2 && objectContains(a[0], { id: "GAT1" }) && a[1] === "grace.b1.church"));
+    // toHaveBeenCalledWith(objectContaining({ id: "GAT1" }), "grace.flockandfund.com")
+    assert.ok(GatewayService.registerPaymentMethodDomain.mock.calls.some(({ arguments: a }) => a.length === 2 && objectContains(a[0], { id: "GAT1" }) && a[1] === "grace.flockandfund.com"));
   });
 
   it("registers a custom domain owned by the church", async () => {
@@ -86,8 +86,8 @@ describe("DonateController register-domain", () => {
   it("does not call the gateway twice for the same church and domain", async () => {
     mockLookups();
     const controller = makeController();
-    await post(controller, { churchId: "CHU1", domain: "grace.b1.church" });
-    const second = await post(controller, { churchId: "CHU1", domain: "grace.b1.church" });
+    await post(controller, { churchId: "CHU1", domain: "grace.flockandfund.com" });
+    const second = await post(controller, { churchId: "CHU1", domain: "grace.flockandfund.com" });
     assert.deepEqual(second, { registered: true, created: false });
     assert.equal(GatewayService.registerPaymentMethodDomain.mock.callCount(), 1);
   });
@@ -102,7 +102,7 @@ describe("DonateController register-domain", () => {
   it("reports unsupported when the provider has no wallet domain hook", async () => {
     mockLookups();
     GatewayService.registerPaymentMethodDomain.mock.mockImplementation(async () => null);
-    const result = await post(makeController(), { churchId: "CHU1", domain: "grace.b1.church" });
+    const result = await post(makeController(), { churchId: "CHU1", domain: "grace.flockandfund.com" });
     assert.deepEqual(result, { registered: false, reason: "unsupported" });
   });
 

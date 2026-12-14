@@ -14,7 +14,7 @@ export class TotpHelper {
     return result;
   }
 
-  public static otpauthUrl(secret: string, email: string, issuer: string = "B1"): string {
+  public static otpauthUrl(secret: string, email: string, issuer: string = "Flock & Fund"): string {
     const label = encodeURIComponent(issuer + ":" + email);
     return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=${STEP_SECONDS}`;
   }

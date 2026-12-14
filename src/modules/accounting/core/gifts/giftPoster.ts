@@ -126,7 +126,7 @@ export async function processDonation(
     // Read B1 only after taking the gift's lock, so the run that posts last also read last.
     const loaded = await source.loadDonation(churchId, donationId);
     if (loaded.found && (loaded.donation.churchId !== churchId || loaded.donation.id !== donationId)) {
-      throw new LedgerError("WRONG_GIFT", `B1 returned a different gift for ${churchId}/${donationId}`);
+      throw new LedgerError("WRONG_GIFT", `Giving returned a different gift for ${churchId}/${donationId}`);
     }
 
     // Then the church's journal lock, before reading anything else from this database: every
@@ -161,7 +161,7 @@ export async function processDonation(
       if (!reversed) {
         await reverseEntryInTransaction(trx, {
           churchId, entryId: state.lastEntryId, postedBy,
-          memo: loaded.found ? "Gift changed in B1" : "Gift deleted in B1",
+          memo: loaded.found ? "Gift changed in giving" : "Gift deleted in giving",
           idempotencyKey: `reversal:${state.lastEntryId}`,
         });
       }
@@ -240,7 +240,7 @@ async function settleDepositedGift(
     await postEntryInTransaction(trx, {
       churchId, entryDate: date, ifLocked: "first_open_day", sourceType: "deposit_adjust", sourceId: dep.id, sourceVersion: input.version,
       idempotencyKey: `deposit_adjust:${donationId}:${input.version}`, postedBy: input.postedBy,
-      memo: `Gift ${donationId}: funds changed in B1 after it was deposited`,
+      memo: `Gift ${donationId}: funds changed in giving after it was deposited`,
       lines: held.flatMap((h) => [
         { accountId: undeposited.id, fundId: h.fundId, amountCents: -Number(h.cents), donationId },
         { accountId: dep.bankAccountId, fundId: h.fundId, amountCents: Number(h.cents), donationId },
@@ -251,10 +251,10 @@ async function settleDepositedGift(
 
   const diff = dollars(total < 0n ? -total : total);
   const message = blocker
-    ? `Gift ${donationId} was moved to other funds in B1 after it was deposited on ${dep.depositedOn}, but the money couldn't be moved inside the bank because ${blocker}. Undeposited funds shows the change by fund until it's corrected by hand.`
+    ? `Gift ${donationId} was moved to other funds in giving after it was deposited on ${dep.depositedOn}, but the money couldn't be moved inside the bank because ${blocker}. Undeposited funds shows the change by fund until it's corrected by hand.`
     : input.deleted
-    ? `Gift ${donationId} was deleted in B1 after it was deposited on ${dep.depositedOn}. The bank still has the money, so Undeposited funds shows ${diff} less. Put the gift back in B1, or record what happened to the money.`
-    : `Gift ${donationId} was changed in B1 after it was deposited on ${dep.depositedOn}: it is now ${diff} ${total > 0n ? "more" : "less"} than what went to the bank, so Undeposited funds shows the difference. Correct the gift in B1, or record the difference.`;
+    ? `Gift ${donationId} was deleted in giving after it was deposited on ${dep.depositedOn}. The bank still has the money, so Undeposited funds shows ${diff} less. Put the gift back in giving, or record what happened to the money.`
+    : `Gift ${donationId} was changed in giving after it was deposited on ${dep.depositedOn}: it is now ${diff} ${total > 0n ? "more" : "less"} than what went to the bank, so Undeposited funds shows the difference. Correct the gift in giving, or record the difference.`;
   const open = await trx.selectFrom("acctAlerts").select("id").where("churchId", "=", churchId).where("kind", "=", DEPOSIT_ALERT)
     .where("message", "=", message).where("resolvedAt", "is", null).executeTakeFirst();
   if (!open) {
@@ -312,7 +312,7 @@ export async function runQueue(db: Kysely<AccountingDatabase>, source: GivingSou
         summary.blocked++;
         await sameRow().set({ notBefore: utcIn(60 * 60_000, now) }).execute();
         await raiseAlert(db, q.churchId, REMOVAL_ALERT,
-          `More than ${MAX_REMOVALS_PER_HOUR} gifts disappeared from B1 within an hour, so the rest were not removed from the books. Check that the giving database is healthy, then resolve this alert to let removals continue.`);
+          `More than ${MAX_REMOVALS_PER_HOUR} gifts disappeared from giving within an hour, so the rest were not removed from the books. Check that the giving database is healthy, then resolve this alert to let removals continue.`);
       } else {
         summary.done++;
         await db.deleteFrom("acctPostingQueue").where("churchId", "=", q.churchId).where("donationId", "=", q.donationId)

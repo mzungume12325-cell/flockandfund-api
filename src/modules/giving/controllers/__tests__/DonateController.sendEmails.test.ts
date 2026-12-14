@@ -5,8 +5,8 @@ import { beforeEach, describe, it, mock } from "node:test";
 const sendTransactionalMock = mock.fn(async (..._args: unknown[]): Promise<void> => undefined);
 mock.module("../GivingBaseController.js", { exports: { GivingBaseController: class {} } });
 mock.module("../../../../shared/helpers/Permissions.js", { exports: { Permissions: { donations: { edit: "donationsEdit" } } } });
-mock.module("../../../../shared/helpers/Environment.js", { exports: { Environment: { supportEmail: "support@b1.church", appEnv: "prod" } } });
-mock.module("../../../../shared/helpers/TransactionalEmailHelper.js", { exports: { TransactionalEmailHelper: { sendTransactional: sendTransactionalMock, fromAddress: (name?: string) => (name ? `"${name}" <support@b1.church>` : "support@b1.church") } } });
+mock.module("../../../../shared/helpers/Environment.js", { exports: { Environment: { supportEmail: "support@flockandfund.com", appEnv: "prod" } } });
+mock.module("../../../../shared/helpers/TransactionalEmailHelper.js", { exports: { TransactionalEmailHelper: { sendTransactional: sendTransactionalMock, fromAddress: (name?: string) => (name ? `"${name}" <support@flockandfund.com>` : "support@flockandfund.com") } } });
 mock.module("../../models/index.js", { exports: {} });
 // UniqueIdHelper: EventLogRepo (loaded through DonateController) imports it; Jest's factory mock gave it undefined too.
 mock.module("@churchapps/apihelper", { exports: { UniqueIdHelper: undefined, CurrencyHelper: { formatCurrencyWithLocale: (amount: number) => "$" + amount } } });
@@ -20,12 +20,12 @@ describe("DonateController donation confirmation email", () => {
 
   it("passes the church logo as a URL instead of embedding <img> HTML in the app name", async () => {
     const controller = new DonateController();
-    const church = { name: "Grace Church", subDomain: "grace", churchURL: "https://grace.b1.church", logo: "https://content.churchapps.org/logo.png" };
+    const church = { name: "Grace Church", subDomain: "grace", churchURL: "https://grace.flockandfund.com", logo: "https://content.churchapps.org/logo.png" };
     await controller["sendEmails"]("donor@x.com", church, [{ name: "General", amount: 25 }], 25, undefined, undefined, "one-time", "USD");
 
     assert.equal(sendTransactionalMock.mock.callCount(), 1);
     const args = sendTransactionalMock.mock.calls[0].arguments;
-    assert.equal(args[0], '"Grace Church" <support@b1.church>');
+    assert.equal(args[0], '"Grace Church" <support@flockandfund.com>');
     assert.equal(args[2], "Grace Church");
     assert.equal(args[8], "https://content.churchapps.org/logo.png");
   });
@@ -51,7 +51,7 @@ describe("DonateController donation confirmation email", () => {
     const controller = new DonateController();
     await controller["sendEmails"]("donor@x.com", { name: "Grace Church", subDomain: "grace" }, [{ name: "General", amount: 25 }], 25, { interval_count: 1, interval: "month" }, Date.now(), "recurring", "USD");
     const contents = sendTransactionalMock.mock.calls[0].arguments[5] as string;
-    assert.ok(contents.includes("https://grace.b1.church/mobile/donate"));
+    assert.ok(contents.includes("https://grace.flockandfund.com/mobile/donate"));
     assert.ok(!contents.includes("/member/donate"));
   });
 

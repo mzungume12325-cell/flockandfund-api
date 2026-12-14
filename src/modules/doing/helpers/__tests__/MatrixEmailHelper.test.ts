@@ -115,8 +115,8 @@ describe("MatrixEmailHelper.sendConsolidated", () => {
     const [
       , , , , , link, , options
     ] = createNotificationsMock.mock.calls[0].arguments;
-    assert.equal(link, "https://grace.b1.church/mobile/plans");
-    assert.ok(options.emailByPerson.P1.html.includes("https://grace.b1.church/mobile/plans"));
+    assert.equal(link, "https://grace.flockandfund.com/mobile/plans");
+    assert.ok(options.emailByPerson.P1.html.includes("https://grace.flockandfund.com/mobile/plans"));
     assert.ok(!options.emailByPerson.P1.html.includes("/my/plans"));
   });
 

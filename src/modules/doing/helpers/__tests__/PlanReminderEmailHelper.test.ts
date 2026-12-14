@@ -52,7 +52,7 @@ describe("PlanReminderEmailHelper.build", () => {
 
   it("links to the real plan route, not the non-existent /my/plans", async () => {
     const emails = await PlanReminderEmailHelper.build("c1", "plan1", ["p1"], undefined);
-    assert.ok(emails.p1.html.includes("https://demo.b1.church/mobile/plans/plan1"));
+    assert.ok(emails.p1.html.includes("https://demo.flockandfund.com/mobile/plans/plan1"));
     assert.ok(!emails.p1.html.includes("/my/plans"));
   });
 
@@ -61,7 +61,7 @@ describe("PlanReminderEmailHelper.build", () => {
     try {
       const emails = await PlanReminderEmailHelper.build("c1", "plan1", ["p1"], undefined);
       assert.ok(emails.p1.html.includes("https://mychurch.example.org/mobile/plans/plan1"));
-      assert.ok(!emails.p1.html.includes("b1.church"));
+      assert.ok(!emails.p1.html.includes("flockandfund.com"));
     } finally {
       delete Environment.b1AppRoot;
     }

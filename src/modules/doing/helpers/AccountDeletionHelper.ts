@@ -172,7 +172,7 @@ export class AccountDeletionHelper {
   }
 
   private static adminLink(task: Task): string {
-    const root = (Environment.b1AdminRoot || "https://admin.b1.church").replace(/\/$/, "");
+    const root = (Environment.b1AdminRoot || "https://admin.flockandfund.com").replace(/\/$/, "");
     return task.id ? `${root}/serving/tasks/${task.id}` : root;
   }
 

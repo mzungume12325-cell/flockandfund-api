@@ -89,7 +89,7 @@ export class GroupJoinRequestTaskHelper {
   }
 
   private static async notify(churchId: string, personId: string, payload: JoinRequestPayload, message: string, task: Task): Promise<void> {
-    const root = (Environment.b1AdminRoot || "https://admin.b1.church").replace(/\/$/, "");
+    const root = (Environment.b1AdminRoot || "https://admin.flockandfund.com").replace(/\/$/, "");
     const link = task.id ? `${root}/serving/tasks/${task.id}` : root;
     try {
       await NotificationService.createNotifications([personId], churchId, "groupJoinRequest", payload.id, message, link, payload.personId);

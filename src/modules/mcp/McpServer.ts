@@ -9,9 +9,9 @@ import { CHURCHAPPS_ICON_PNG_128 } from "./icon.js";
 export function buildMcpServer(authorization: string | undefined, clientIp: string = "", principal?: McpPrincipal): McpServer {
   const server = new McpServer({
     name: "churchapps-api",
-    title: "ChurchApps",
+    title: "Flock & Fund",
     version: "1.1.0",
-    websiteUrl: "https://churchapps.org",
+    websiteUrl: "https://flockandfund.com",
     icons: [{ src: "data:image/png;base64," + CHURCHAPPS_ICON_PNG_128, mimeType: "image/png", sizes: ["128x128"] }]
   });
 
@@ -20,7 +20,7 @@ export function buildMcpServer(authorization: string | undefined, clientIp: stri
     {
       title: "List API endpoints",
       description:
-        "Lists every HTTP endpoint exposed by the ChurchApps Api — B1 (people, groups, attendance, giving, plans, website content…) plus FreePlay / lessons.church under /lessons/* (classrooms, schedules, venues, lessons, playlists) — optionally filtered by path substring or HTTP method. Each entry includes the controller name and the API key scopes that likely gate access. Call this first to discover what api_call can invoke. When working on /content/* routes (building B1App pages/sections/elements/HTML blocks) call describe_page_builder first — it has the data model, the full elementType catalog, and the answersJSON shapes.",
+        "Lists every HTTP endpoint exposed by the Flock & Fund Api (people, groups, attendance, giving, plans, website content…) plus FreePlay / lessons.church under /lessons/* (classrooms, schedules, venues, lessons, playlists) — optionally filtered by path substring or HTTP method. Each entry includes the controller name and the API key scopes that likely gate access. Call this first to discover what api_call can invoke. When working on /content/* routes (building B1App pages/sections/elements/HTML blocks) call describe_page_builder first — it has the data model, the full elementType catalog, and the answersJSON shapes.",
       inputSchema: listEndpointsSchema
     },
     listEndpointsHandler
@@ -40,9 +40,9 @@ export function buildMcpServer(authorization: string | undefined, clientIp: stri
   server.registerTool(
     "api_call",
     {
-      title: "Call the ChurchApps API",
+      title: "Call the Flock & Fund API",
       description:
-        "Invokes a ChurchApps Api endpoint as the authenticated user. The request runs through the same auth, permission, and tenant-scoping middleware as a normal HTTP call — responses are scoped to the user's church and API key permissions. Paths starting with /lessons/ are FreePlay (lessons.church) endpoints and are forwarded there as the same user; POST bodies there are arrays too. Response bodies above 64 KB are truncated; use query parameters to narrow results.",
+        "Invokes a Flock & Fund Api endpoint as the authenticated user. The request runs through the same auth, permission, and tenant-scoping middleware as a normal HTTP call — responses are scoped to the user's church and API key permissions. Paths starting with /lessons/ are FreePlay (lessons.church) endpoints and are forwarded there as the same user; POST bodies there are arrays too. Response bodies above 64 KB are truncated; use query parameters to narrow results.",
       inputSchema: apiCallSchema,
       annotations: {
         readOnlyHint: false,

@@ -89,7 +89,7 @@ export const staticItems = (c: Access): PaletteItem[] => {
     items.push(jump("Audit log", "/settings/audit-log", ["history", "changes", "who changed", "undo"]));
     items.push(jump("Batch jobs", "/settings/batches", ["bulk edits", "batch history"]));
     items.push(jump("App theme", "/mobile/theme", ["mobile colors", "app colors", "app logo"]));
-    items.push(jump("B1 Mobile", "/mobile/b1-mobile", ["mobile app", "app store", "play store"]));
+    items.push(jump("Mobile app", "/mobile/b1-mobile", ["mobile app", "app store", "play store"]));
     items.push(jump("QR guest registration", "/mobile/checkin#qr", [
       "qr", "qr code", "guest", "guests", "first time guest", "visitor", "self register", "guest kiosk"
     ]));

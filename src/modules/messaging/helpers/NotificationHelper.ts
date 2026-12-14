@@ -794,7 +794,7 @@ export class NotificationHelper {
 
     try {
       const logo = options.churchAuthored ? await this.churchLogo(notification.churchId) : undefined;
-      await EmailHelper.sendTemplatedEmail(await this.churchFrom(notification.churchId), email, "B1.church", NotificationHelper.adminRoot(), subject, html, "ChurchEmailTemplate.html", undefined, logo);
+      await EmailHelper.sendTemplatedEmail(await this.churchFrom(notification.churchId), email, "Flock & Fund", NotificationHelper.adminRoot(), subject, html, "ChurchEmailTemplate.html", undefined, logo);
       if (reservationId) await ChurchEmailLimiter.settle(notification.churchId, reservationId, true);
       else await this.logDelivery(notification.churchId, notification.personId, "notification", notification.id, "email", true, email);
       notification.deliveryMethod = "complete";
@@ -817,7 +817,7 @@ export class NotificationHelper {
     const reservation = await ChurchEmailLimiter.reserve(churchId, "workflowEmail", [{ address: email, personId, contentId: taskId }]);
     if (!reservation) return "blocked (church email approval or daily limit)";
     try {
-      await EmailHelper.sendTemplatedEmail(await this.churchFrom(churchId), email, "B1.church", NotificationHelper.adminRoot(), subject, html, "ChurchEmailTemplate.html", undefined, await this.churchLogo(churchId));
+      await EmailHelper.sendTemplatedEmail(await this.churchFrom(churchId), email, "Flock & Fund", NotificationHelper.adminRoot(), subject, html, "ChurchEmailTemplate.html", undefined, await this.churchLogo(churchId));
       await ChurchEmailLimiter.settle(churchId, reservation[0], true);
       return "sent";
     } catch (err) {
@@ -828,7 +828,7 @@ export class NotificationHelper {
 
   // The install's own B1 Admin URL, so self-hosted emails link back to their domain.
   private static adminRoot(): string {
-    return (Environment.b1AdminRoot || "https://admin.b1.church").replace(/\/$/, "");
+    return (Environment.b1AdminRoot || "https://admin.flockandfund.com").replace(/\/$/, "");
   }
 
   // Sender shows the church's name; a failed lookup falls back to the bare support address.
@@ -1135,7 +1135,7 @@ export class NotificationHelper {
     const from = await NotificationHelper.churchFrom(firstNotification.churchId);
     for (const address of addresses) {
       try {
-        await EmailHelper.sendTemplatedEmail(from, address, "B1.church", NotificationHelper.adminRoot(), title, content, "ChurchEmailTemplate.html", replyTo);
+        await EmailHelper.sendTemplatedEmail(from, address, "Flock & Fund", NotificationHelper.adminRoot(), title, content, "ChurchEmailTemplate.html", replyTo);
         emailSuccess = true;
       } catch (error) {
         emailError = String(error);

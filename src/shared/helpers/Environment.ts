@@ -296,8 +296,8 @@ export class Environment extends EnvironmentBase {
     this.oauthAccessTokenSeconds = Number.isFinite(oauthTtl) && oauthTtl > 0 ? oauthTtl : 7 * 24 * 3600;
     this.emailOnRegistration = process.env.EMAIL_ON_REGISTRATION === "true" || config.emailOnRegistration === true;
     this.supportEmail = process.env.SUPPORT_EMAIL || config.supportEmail || "support@churchapps.org";
-    this.b1AdminRoot = process.env.B1ADMIN_ROOT || config.b1AdminRoot || "https://admin.staging.b1.church";
-    this.b1AppRoot = process.env.B1APP_ROOT || config.b1AppRoot || "https://{subdomain}.b1.church";
+    this.b1AdminRoot = process.env.B1ADMIN_ROOT || config.b1AdminRoot || "https://admin.flockandfund.com";
+    this.b1AppRoot = process.env.B1APP_ROOT || config.b1AppRoot || "https://{subdomain}.flockandfund.com";
     this.worshipCommonsRoot = process.env.WORSHIPCOMMONS_ROOT || config.worshipCommonsRoot || "";
     this.commonsMusicEditors = process.env.COMMONS_MUSIC_EDITORS || config.commonsMusicEditors || "";
     this.commonsSongLimits = process.env.COMMONS_SONG_LIMITS || config.commonsSongLimits || "";
