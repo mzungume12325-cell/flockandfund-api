@@ -10,6 +10,7 @@ import { recordDeposit, voidDeposit, type DepositInput } from "./core/money/depo
 import { recordMoneyOut, voidMoneyOut, type MoneyOutInput } from "./core/money/moneyOut.js";
 import { recordTransfer, type TransferInput } from "./core/money/transfers.js";
 import { createPayee, updatePayee, type PayeeInput } from "./core/money/payees.js";
+import { choiceKey, pastChoices } from "./core/bank/suggest.js";
 import { accountItems, clearedThrough, createBankAccount, ignoreBankTxn, importBankFile, itemKey, matchBankTxn, postBankLine, unmatchBankTxn, unpostBankLine, voidPairs, type ItemRef } from "./core/bank/bank.js";
 import type { CsvMapping } from "./core/bank/csv.js";
 import { abandonReconciliation, finishReconciliation, reconciliationStatus, setCleared, startReconciliation } from "./core/bank/reconcile.js";
@@ -407,9 +408,12 @@ export async function bankLines(ctx: Ctx, bankAccountId: string, show: string | 
     const voided = new Set(voidPairs(items).flat().map((i) => itemKey(i)));
     return items.filter((i) => !taken.has(itemKey(i)) && !cleared.has(itemKey(i)) && !voided.has(itemKey(i)) && i.amountCents !== 0);
   });
+  // What the treasurer chose last time for the same payee, offered again (never applied by itself).
+  const past = await pastChoices(ctx.db, { churchId: ctx.churchId, bankAccountId });
+  const lastTime = (l: { description: string; amountCents: number }) => { const p = past.get(choiceKey(l.description, Number(l.amountCents))); return p ? { accountId: p.accountId, fundId: p.fundId, times: p.times } : null; };
   return {
     bankAccount: bank,
-    lines: lines.map((l) => ({ ...l, amountCents: Number(l.amountCents), matches: matches.filter((m) => m.bankTxnId === l.id).map((m) => ({ ...m, amountCents: Number(m.amountCents) })) })),
+    lines: lines.map((l) => ({ ...l, amountCents: Number(l.amountCents), lastTime: lastTime(l), matches: matches.filter((m) => m.bankTxnId === l.id).map((m) => ({ ...m, amountCents: Number(m.amountCents) })) })),
     openItems
   };
 }
