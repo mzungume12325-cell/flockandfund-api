@@ -11,11 +11,13 @@ import { SmsOptOutHelper } from "../helpers/SmsOptOutHelper.js";
 import { TelnyxNumberHelper, type TelnyxSettings, type TextingNumberDetails } from "../helpers/TelnyxNumberHelper.js";
 
 // Flock & Fund: "Get a texting number". The church fills in one short form and we do the rest on our own Telnyx
-// account. The whole feature is off (available: false, POST answers 503) until TELNYX_API_KEY is set on the server.
+// account. The whole feature is off (available: false, POST answers 503) until TELNYX_API_KEY is set on the server
+// AND the church is named in TELNYX_CHURCH_IDS (or that is *). A church that already has a number keeps it either way.
 // Figma: page "Texting (staff)" (73:2).
 
 const RECHECK_AFTER_MS = 10 * 60 * 1000;
 const US = /^(us|usa|united states.*)$/i;
+const offered = (churchId: string) => !!Environment.telnyxApiKey && (Environment.telnyxChurchIds.includes("*") || Environment.telnyxChurchIds.includes(churchId));
 const busy = new Set<string>(); // churches with a request in flight in this process; the table's unique index covers the rest
 
 @controller("/messaging/texting/number")
@@ -43,7 +45,7 @@ export class TextingNumberController extends MessagingBaseController {
     const membership = await RepoManager.getRepos<MembershipRepos>("membership");
     const church = await membership.church.load(churchId, churchId);
     const inUs = !church?.country || US.test(church.country.trim());
-    const available = !!Environment.telnyxApiKey && inUs;
+    const available = offered(churchId) && inUs;
     const details = this.readDetails(row);
     const shown = details ? { ...details, ein: TelnyxNumberHelper.maskEin(details.ein) } : null;
     let prefill: Partial<TextingNumberDetails> | null = null;
@@ -93,7 +95,7 @@ export class TextingNumberController extends MessagingBaseController {
   public async request(req: express.Request<{}, {}, Record<string, unknown>>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {
       if (!au.checkAccess(Permissions.texting.send)) return this.json({}, 401);
-      if (!Environment.telnyxApiKey) return this.json({ error: "Texting numbers are not switched on yet." }, 503);
+      if (!offered(au.churchId)) return this.json({ error: "Texting numbers are not switched on yet." }, 503);
       const membership = await RepoManager.getRepos<MembershipRepos>("membership");
       const country = ((await membership.church.load(au.churchId, au.churchId))?.country || "").trim();
       if (country && !US.test(country)) return this.json({ error: "Texting numbers are only for churches in the United States for now." }, 400);

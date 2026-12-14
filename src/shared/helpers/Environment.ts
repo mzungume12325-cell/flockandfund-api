@@ -60,6 +60,7 @@ export class Environment extends EnvironmentBase {
   static telnyxApiUrl: string;
   static telnyxDailySpendLimit: string;
   static telnyxOptInUrl: string;
+  static telnyxChurchIds: string[];
   static ministryStuffContentRoot: string;
 
   // Database connections per module
@@ -221,6 +222,8 @@ export class Environment extends EnvironmentBase {
     this.telnyxApiUrl = process.env.TELNYX_API_URL || "https://api.telnyx.com/v2";
     this.telnyxDailySpendLimit = process.env.TELNYX_DAILY_SPEND_LIMIT || "5.00";
     this.telnyxOptInUrl = process.env.TELNYX_OPT_IN_URL || "";
+    // Which churches may ask for a texting number on our account: church ids separated by commas, or * for every church. Empty means none, so setting the key alone buys nothing.
+    this.telnyxChurchIds = (process.env.TELNYX_CHURCH_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
     this.ministryStuffContentRoot = process.env.MINISTRYSTUFF_CONTENT_ROOT || config.ministryStuffContentRoot || "";
   }
 
