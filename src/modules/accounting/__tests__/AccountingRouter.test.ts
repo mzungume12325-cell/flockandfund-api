@@ -258,6 +258,34 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
     assert.equal(cross.status, 400);
   });
 
+  it("checks the books against the October bank statement", async () => {
+    const path = `/bank/accounts/${bankAccountId}/reconciliation`;
+    assert.deepEqual(await ok("GET", path, treasurer), { last: null, open: null });
+    assert.equal((await call("POST", path, token(grace, "view"), { statementEndDate: "2026-10-31", statementEndCents: 1 })).status, 403);
+    assert.equal((await call("POST", path, treasurer, { statementEndDate: "2026-10-31", statementEndCents: 12.5 })).body.error.code, "BAD_AMOUNT");
+    // A wrong statement balance: it says by how much, and can't be finished.
+    const wrong = await ok("POST", path, treasurer, { statementEndDate: "2026-10-31", statementEndCents: 30000 });
+    const books = wrong.startingCents + wrong.clearedCents; // what the matched lines say the bank holds
+    assert.equal(books, 32550 - 1200, "the deposit and the bank fee, both matched, are ticked for us");
+    assert.equal(wrong.differenceCents, 30000 - books);
+    assert.equal((await ok("GET", path, treasurer)).open.reconciliation.id, wrong.reconciliation.id);
+    const early = await call("POST", `/bank/reconciliations/${wrong.reconciliation.id}/finish`, treasurer);
+    assert.equal(early.body.error.code, "DOESNT_BALANCE");
+    assert.equal((await call("POST", path, treasurer, { statementEndDate: "2026-10-31", statementEndCents: books })).body.error.code, "ALREADY_OPEN");
+    assert.equal((await call("POST", `/bank/reconciliations/${wrong.reconciliation.id}/abandon`, token(other, "close"))).status, 404, "another church can't touch it");
+    await ok("POST", `/bank/reconciliations/${wrong.reconciliation.id}/abandon`, treasurer);
+    // The right balance agrees straight away.
+    const right = await ok("POST", path, treasurer, { statementEndDate: "2026-10-31", statementEndCents: books });
+    assert.equal(right.differenceCents, 0);
+    const done = await ok("POST", `/bank/reconciliations/${right.reconciliation.id}/finish`, treasurer);
+    assert.equal(done.reconciliation.status, "done");
+    const after = await ok("GET", path, treasurer);
+    assert.equal(after.open, null);
+    assert.equal(after.last.statementEndDate, "2026-10-31");
+    const review = await ok("GET", "/close/review?through=2026-10-31", treasurer);
+    assert.equal(review.checks.find((c: { key: string }) => c.key === "bank").status, "ok");
+  });
+
   it("closes October, then refuses anything dated in it, with a message a treasurer can read", async () => {
     const review = await ok("GET", "/close/review?through=2026-10-31", treasurer);
     assert.equal(review.canClose, true);

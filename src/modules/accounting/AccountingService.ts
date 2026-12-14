@@ -12,6 +12,7 @@ import { recordTransfer, type TransferInput } from "./core/money/transfers.js";
 import { createPayee, updatePayee, type PayeeInput } from "./core/money/payees.js";
 import { accountItems, clearedThrough, createBankAccount, ignoreBankTxn, importBankFile, itemKey, matchBankTxn, postBankLine, unmatchBankTxn, voidPairs, type ItemRef } from "./core/bank/bank.js";
 import type { CsvMapping } from "./core/bank/csv.js";
+import { abandonReconciliation, finishReconciliation, reconciliationStatus, setCleared, startReconciliation } from "./core/bank/reconcile.js";
 import { churchToday, closeMonth, reviewClose } from "./core/close/monthClose.js";
 import { reopenPeriod } from "./core/periods.js";
 import { fundBalances, financialPosition, statementOfActivities } from "./core/reports/statements.js";
@@ -419,6 +420,27 @@ export const matchLine = (ctx: Ctx, bankTxnId: string, b: Record<string, unknown
 export const unmatchLine = (ctx: Ctx, bankTxnId: string) => unmatchBankTxn(ctx.db, { churchId: ctx.churchId, bankTxnId }).then(() => ({}));
 export const ignoreLine = (ctx: Ctx, bankTxnId: string, b: Record<string, unknown>) => ignoreBankTxn(ctx.db, { churchId: ctx.churchId, bankTxnId, reason: b.reason === null ? null : str(b.reason) ?? "", by: ctx.who }).then(() => ({}));
 export const postLine = (ctx: Ctx, bankTxnId: string, b: Record<string, unknown>) => postBankLine(ctx.db, { churchId: ctx.churchId, bankTxnId, accountId: str(b.accountId) ?? "", fundId: str(b.fundId) ?? "", memo: str(b.memo) ?? null, postedBy: ctx.who }).then(() => ({}));
+
+// ---------- checking the books against a bank statement ----------
+
+/** Where this bank account stands: the last statement it was checked against, and one in progress if there is one. */
+export async function reconciliation(ctx: Ctx, bankAccountId: string) {
+  const bank = await ctx.db.selectFrom("acctBankAccounts").select("id").where("churchId", "=", ctx.churchId).where("id", "=", bankAccountId).executeTakeFirst();
+  if (!bank) fail("NOT_FOUND", "no such bank account for this church");
+  const rows = await ctx.db.selectFrom("acctReconciliations").select(["id", "statementEndDate", "statementEndCents", "status", "completedBy", "completedAt"])
+    .where("churchId", "=", ctx.churchId).where("bankAccountId", "=", bankAccountId).orderBy("statementEndDate", "desc").execute();
+  const open = rows.find((r) => r.status === "in_progress");
+  const last = rows.find((r) => r.status === "done");
+  return {
+    last: last ? { statementEndDate: last.statementEndDate, statementEndCents: Number(last.statementEndCents), completedBy: last.completedBy } : null,
+    open: open ? await reconciliationStatus(ctx.db, { churchId: ctx.churchId, reconciliationId: open.id }) : null
+  };
+}
+
+export const reconcileStart = (ctx: Ctx, bankAccountId: string, b: Record<string, unknown>) => startReconciliation(ctx.db, { churchId: ctx.churchId, bankAccountId, statementEndDate: str(b.statementEndDate) ?? "", statementEndCents: b.statementEndCents as number, createdBy: ctx.who });
+export const reconcileTick = (ctx: Ctx, reconciliationId: string, b: Record<string, unknown>) => setCleared(ctx.db, { churchId: ctx.churchId, reconciliationId, items: refs(b.items), cleared: b.cleared !== false });
+export const reconcileFinish = (ctx: Ctx, reconciliationId: string) => finishReconciliation(ctx.db, { churchId: ctx.churchId, reconciliationId, completedBy: ctx.who });
+export const reconcileAbandon = (ctx: Ctx, reconciliationId: string) => abandonReconciliation(ctx.db, { churchId: ctx.churchId, reconciliationId }).then(() => ({}));
 
 // ---------- closing a month ----------
 
