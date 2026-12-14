@@ -8,7 +8,7 @@ import { callArgs } from "../../../../__tests__/assertHelpers.js";
 const axios = { get: mock.fn() };
 const getRepos = mock.fn(async (): Promise<unknown> => undefined);
 mock.module("../MessagingBaseController.js", { exports: { MessagingBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
-mock.module("../../../../shared/helpers/Permissions.js", { exports: { Permissions: { texting: { send: "textingSend" } } } });
+mock.module("../../../../shared/helpers/Permissions.js", { exports: { Permissions: { texting: { send: "textingSend" }, people: { edit: "peopleEdit" } } } });
 mock.module("../../../../shared/helpers/Environment.js", { exports: { Environment: { membershipApi: "http://membership" } } });
 mock.module("../../../../shared/infrastructure/RepoManager.js", { exports: { RepoManager: { getRepos } } });
 mock.module("../../helpers/TextingConfigHelper.js", { exports: { TextingConfigHelper: { load: mock.fn(async () => ({ providerName: "clearstream" })) } } });
@@ -30,7 +30,7 @@ function makeController() {
     deliveryLog: { save: mock.fn(async (m: DeliveryLog) => m) }
   };
   getRepos.mock.mockImplementation(async () => ({
-    church: { load: mock.fn(async () => ({ id: "c1", name: "Grace Community" })) },
+    church: { load: mock.fn(async () => ({ id: "c1", name: "Grace Community", subDomain: "grace" })) },
     person: { loadByIds: mock.fn(async () => [{ id: "p1", firstName: "Donald", lastName: "Clark", displayName: "Donald Clark", mobilePhone: "+15550001" }]) }
   }));
   const controller = new TextingController();
@@ -85,5 +85,14 @@ describe("TextingController merge fields", () => {
     assert.equal(provider.sendBulk.mock.callCount(), 1);
     assert.deepEqual(provider.sendBulk.mock.calls[0].arguments[1], ["+15550001", "+15550002"]);
     assert.equal(provider.sendMessage.mock.callCount(), 0);
+  });
+
+  it("an invite texts the person a sign-in link to their church's app on the number from their record", async () => {
+    const { controller, repos } = makeController();
+    provider.sendMessage.mock.mockImplementation(async () => ({ success: true }));
+    const result = (await controller.invitePerson({ body: { personId: "p1" } } as express.Request<{}, {}, { personId: string }>, {} as express.Response)) as { successCount: number };
+    assert.equal(result.successCount, 1);
+    assertCalledWithAnythingThen(provider.sendMessage, "+15550001", "Hi Donald, Grace Community added you to its app. Open https://grace.flockandfund.com/mobile/login?by=phone and sign in with this phone number, no password needed. Reply STOP to opt out.");
+    assert.equal(repos.deliveryLog.save.mock.callCount(), 1);
   });
 });

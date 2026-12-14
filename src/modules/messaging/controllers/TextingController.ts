@@ -10,6 +10,8 @@ import { Permissions } from "../../../shared/helpers/Permissions.js";
 import { TextingConfigHelper } from "../helpers/TextingConfigHelper.js";
 import { MergeFieldHelper } from "../helpers/MergeFieldHelper.js";
 import { SmsOptOutHelper } from "../helpers/SmsOptOutHelper.js";
+import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
+import { ChurchTextSender } from "../helpers/ChurchTextSender.js";
 import { RepoManager } from "../../../shared/infrastructure/RepoManager.js";
 import type { MembershipRepos } from "../helpers/ForeignRepos.js";
 
@@ -273,57 +275,77 @@ export class TextingController extends MessagingBaseController {
       if (!au.checkAccess(Permissions.texting.send)) return this.json({}, 401);
       const { personId, message, personName } = req.body;
       if (!personId || !message) return this.json({ error: "personId and message are required" }, 400);
-      // Number comes from the person record, never the request, so this can't text arbitrary phones or opted-out people.
+      return this.textPerson(au, personId, message, personName);
+    });
+  }
+
+  // Flock & Fund: a fixed invite (church name and a sign-in link) to one person on their record's mobile, so they can sign in by text.
+  @httpPost("/invite")
+  public async invitePerson(req: express.Request<{}, {}, { personId: string }>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.checkAccess(Permissions.people.edit) && !au.checkAccess(Permissions.texting.send)) return this.json({}, 401);
+      const personId = req.body?.personId;
+      if (!personId) return this.json({ error: "personId is required" }, 400);
       const membershipRepos = await RepoManager.getRepos<MembershipRepos>("membership");
+      const church = await membershipRepos.church.load(au.churchId, au.churchId);
       const person = (await membershipRepos.person.loadByIds(au.churchId, [personId]))[0];
       if (!person) return this.json({ error: "Person not found" }, 404);
-      const phoneNumber: string = (person.mobilePhone || "").trim();
-      if (!phoneNumber) return this.json({ error: "Person has no mobile phone" }, 400);
-      if (person.smsOptedOut === true || person.smsOptedOut === 1) return this.json({ error: "Person has opted out of text messages" }, 400);
-
-      const config = await this.getProviderConfig(au.churchId);
-      if (!config) return this.json({ error: "No texting provider configured" }, 400);
-
-      const provider = getProvider(config.providerName);
-      if (provider.capabilities.addSubscriber) {
-        const parts = (personName || "").split(" ");
-        await provider.addSubscriber(config, phoneNumber, { firstName: parts[0] || "", lastName: parts.slice(1).join(" ") || "" });
-      }
-      const resolved = message.includes("{{")
-        ? MergeFieldHelper.resolve(message, { firstName: person.firstName, lastName: person.lastName, displayName: person.displayName, donorNumber: person.donorNumber }, { name: await this.loadChurchName(au.churchId) }).slice(0, 1600)
-        : message;
-      const result = await provider.sendMessage(config, phoneNumber, resolved);
-      if (!result.success && result.error?.includes("insufficient_credits")) {
-        return this.json({ error: "insufficient_credits" }, 400);
-      }
-      if (!result.success) console.error("❌ Text send failed:", config.providerName, result.error);
-
-      const sentText: SentText = {
-        churchId: au.churchId,
-        recipientPersonId: personId,
-        senderPersonId: au.personId,
-        message: resolved,
-        recipientCount: 1,
-        successCount: result.success ? 1 : 0,
-        failCount: result.success ? 0 : 1
-      };
-      const savedSentText = await this.repos.sentText.save(sentText);
-
-      const log: DeliveryLog = {
-        churchId: au.churchId,
-        personId,
-        contentType: "sentText",
-        contentId: savedSentText.id,
-        deliveryMethod: "sms",
-        deliveryAddress: phoneNumber,
-        success: result.success,
-        errorMessage: result.error
-      };
-      await this.repos.deliveryLog.save(log);
-
-      if (!result.success) return { recipientCount: 1, successCount: 0, failCount: 1, error: result.error };
-      return { recipientCount: 1, successCount: 1, failCount: 0 };
+      const url = AppUrlHelper.b1AppUrl(church?.subDomain || "") + "/mobile/login?by=phone";
+      return this.textPerson(au, personId, ChurchTextSender.inviteText(person.firstName || "", church?.name || "", url));
     });
+  }
+
+  /** Texts one person on the mobile number from their record. The number never comes from the request, so this can't text arbitrary phones or opted-out people. */
+  private async textPerson(au: { churchId: string; personId: string }, personId: string, message: string, personName?: string): Promise<unknown> {
+    const membershipRepos = await RepoManager.getRepos<MembershipRepos>("membership");
+    const person = (await membershipRepos.person.loadByIds(au.churchId, [personId]))[0];
+    if (!person) return this.json({ error: "Person not found" }, 404);
+    const phoneNumber: string = (person.mobilePhone || "").trim();
+    if (!phoneNumber) return this.json({ error: "Person has no mobile phone" }, 400);
+    if (person.smsOptedOut === true || person.smsOptedOut === 1) return this.json({ error: "Person has opted out of text messages" }, 400);
+
+    const config = await this.getProviderConfig(au.churchId);
+    if (!config) return this.json({ error: "No texting provider configured" }, 400);
+
+    const provider = getProvider(config.providerName);
+    if (provider.capabilities.addSubscriber) {
+      const parts = (personName || "").split(" ");
+      await provider.addSubscriber(config, phoneNumber, { firstName: parts[0] || "", lastName: parts.slice(1).join(" ") || "" });
+    }
+    const resolved = message.includes("{{")
+      ? MergeFieldHelper.resolve(message, { firstName: person.firstName, lastName: person.lastName, displayName: person.displayName, donorNumber: person.donorNumber }, { name: await this.loadChurchName(au.churchId) }).slice(0, 1600)
+      : message;
+    const result = await provider.sendMessage(config, phoneNumber, resolved);
+    if (!result.success && result.error?.includes("insufficient_credits")) {
+      return this.json({ error: "insufficient_credits" }, 400);
+    }
+    if (!result.success) console.error("❌ Text send failed:", config.providerName, result.error);
+
+    const sentText: SentText = {
+      churchId: au.churchId,
+      recipientPersonId: personId,
+      senderPersonId: au.personId,
+      message: resolved,
+      recipientCount: 1,
+      successCount: result.success ? 1 : 0,
+      failCount: result.success ? 0 : 1
+    };
+    const savedSentText = await this.repos.sentText.save(sentText);
+
+    const log: DeliveryLog = {
+      churchId: au.churchId,
+      personId,
+      contentType: "sentText",
+      contentId: savedSentText.id,
+      deliveryMethod: "sms",
+      deliveryAddress: phoneNumber,
+      success: result.success,
+      errorMessage: result.error
+    };
+    await this.repos.deliveryLog.save(log);
+
+    if (!result.success) return { recipientCount: 1, successCount: 0, failCount: 1, error: result.error };
+    return { recipientCount: 1, successCount: 1, failCount: 0 };
   }
 
   @httpGet("/sent")

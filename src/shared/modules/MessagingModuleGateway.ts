@@ -2,6 +2,7 @@ import { RepoManager } from "../infrastructure/RepoManager.js";
 import { MergeFieldHelper } from "../../modules/messaging/helpers/MergeFieldHelper.js";
 import { PreferenceGateHelper } from "../../modules/messaging/helpers/PreferenceGateHelper.js";
 import { NotificationHelper } from "../../modules/messaging/helpers/NotificationHelper.js";
+import { ChurchTextSender } from "../../modules/messaging/helpers/ChurchTextSender.js";
 import { ChurchEmailLimiter } from "../helpers/ChurchEmailLimiter.js";
 import type { LoadedTextingConfig } from "../../modules/messaging/helpers/TextingConfigHelper.js";
 import type { Repos as MessagingRepos } from "../../modules/messaging/repositories/index.js";
@@ -45,6 +46,9 @@ export interface MessagingModuleGateway {
   sendBulkText(churchId: string, recipients: BulkTextRecipient[], message: string, context?: string): Promise<BulkTextResult>;
   // Automated SMS to one person with merge fields resolved (caller checks opt-out); returns { ok: false, reason } on no_provider, insufficient_credits or provider error.
   sendPersonText(churchId: string, personId: string, recipient: TextRecipient, message: string, churchName: string, extras?: Record<string, string>): Promise<{ ok: boolean; reason?: string }>;
+  // Flock & Fund: whether the church can text now, and one system text (sign-in code) that is not kept in the sent-texts history.
+  canSendText(churchId: string): Promise<boolean>;
+  sendSystemText(churchId: string, to: string, text: string): Promise<{ success: boolean; error?: string }>;
 }
 
 interface TextRecipient {
@@ -222,6 +226,14 @@ class MessagingModuleGatewayDb implements MessagingModuleGateway {
     await Promise.allSettled(logPromises);
 
     return { ok: true, sent: successCount, failed: failCount };
+  }
+
+  public canSendText(churchId: string): Promise<boolean> {
+    return ChurchTextSender.available(churchId);
+  }
+
+  public sendSystemText(churchId: string, to: string, text: string): Promise<{ success: boolean; error?: string }> {
+    return ChurchTextSender.send(churchId, to, text);
   }
 
   public async sendPersonText(churchId: string, personId: string, recipient: TextRecipient, template: string, churchName: string, extras?: Record<string, string>): Promise<{ ok: boolean; reason?: string }> {

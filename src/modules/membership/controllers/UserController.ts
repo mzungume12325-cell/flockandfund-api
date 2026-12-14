@@ -11,6 +11,7 @@ import { EveryonePermissionHelper } from "../helpers/EveryonePermissionHelper.js
 import { ArrayHelper } from "@churchapps/apihelper";
 import { TransactionalEmailHelper } from "../../../shared/helpers/TransactionalEmailHelper.js";
 import { MfaHelper } from "../helpers/MfaHelper.js";
+import { PhoneSignInHelper, type PhoneCandidate } from "../helpers/PhoneSignInHelper.js";
 
 const emailPasswordValidation = [
   body("email").isEmail().trim().normalizeEmail({ gmail_remove_dots: false }).withMessage("enter a valid email address"),
@@ -56,6 +57,11 @@ const LOGIN_CODE_PREFIX = "login:";
 const LOGIN_CODE_TTL_MS = 10 * 60 * 1000;
 const CODE_ISSUE_BUCKET = "forgot:";
 const CODE_VERIFY_BUCKET = "verify:";
+// Flock & Fund phone sign-in buckets: texts asked for, codes tried, and tokens already used.
+const PHONE_ISSUE_BUCKET = "phone-issue:";
+const PHONE_VERIFY_BUCKET = "phone-verify:";
+const PHONE_SPENT_BUCKET = "phone-spent:";
+const PHONE_ISSUE_MAX = 5;
 
 // A throwaway hash at the same cost factor as real passwords. Compared against when the email is
 // unknown so both failure paths burn the same bcrypt time and cannot be told apart by response time.
@@ -74,6 +80,12 @@ function loginAccountKey(body: { email?: string; authGuid?: string }): string {
   if (email) return email;
   return body?.authGuid ? "guid:" + body.authGuid : "";
 }
+
+/** A people row as the repo returns it (flat name columns). */
+type PersonRow = { id: string; firstName?: string; lastName?: string; nickName?: string; displayName?: string; removed?: boolean | number; smsOptedOut?: boolean | number };
+
+// Loaded on first use: the shared gateways pull in every module, which the sign-in paths (and their tests) don't need up front.
+const messagingGateway = async () => (await import("../../../shared/modules/index.js")).getMessagingModuleGateway();
 
 function generateVerificationCode(): string {
   return crypto.randomInt(0, 1_000_000).toString().padStart(6, "0");
@@ -233,6 +245,128 @@ export class UserController extends MembershipBaseController {
         return this.error(["Unexpected error"]);
       }
     });
+  }
+
+  // Flock & Fund: sign in with a texted code. Shown on the sign-in page only when the church can send texts.
+  @httpGet("/phoneSignIn")
+  public async phoneSignInStatus(req: express.Request, res: express.Response): Promise<unknown> {
+    return this.actionWrapperAnon(req, res, async () => {
+      // authz-exempt: anonymous sign-in page; the church id is public (it is in every church site) and the answer is one yes/no
+      const churchId = (req.query.churchId || "").toString();
+      if (!/^[\w-]{1,11}$/.test(churchId)) return { available: false };
+      return { available: await (await messagingGateway()).canSendText(churchId) };
+    });
+  }
+
+  @httpPost("/requestPhoneCode")
+  public async requestPhoneCode(req: express.Request<{}, {}, { churchId: string; phone: string }>, res: express.Response): Promise<unknown> {
+    return this.actionWrapperAnon(req, res, async () => {
+      try {
+        // authz-exempt: anonymous sign-in; the code only goes to a number already on a person in this church, and the answer is the same either way
+        const churchId = (req.body?.churchId || "").toString();
+        const phoneDigits = PhoneSignInHelper.digits((req.body?.phone || "").toString());
+        if (!/^[\w-]{1,11}$/.test(churchId)) return this.json({ errors: ["Church is required"] }, 400);
+        if (!phoneDigits) return this.json({ errors: ["Enter your mobile number with its area code."] }, 400);
+        if (!Environment.jwtSecret) return this.json({ errors: ["Sign-in by text is not available."] }, 400);
+        if (!(await (await messagingGateway()).canSendText(churchId))) return this.json({ errors: ["This church can't send texts yet. Sign in with your email instead."], textingAvailable: false }, 400);
+
+        // Each request may send a text, which costs the church money, so the number gets a tight budget.
+        const rateLimitIp = LoginRateLimiter.getClientIp(req);
+        const account = PHONE_ISSUE_BUCKET + churchId + ":" + phoneDigits;
+        if (!(await LoginRateLimiter.allow(this.repos, rateLimitIp, account, PHONE_ISSUE_MAX))) return this.json({ errors: ["Too many requests"] }, 429);
+        await LoginRateLimiter.recordFailure(this.repos, rateLimitIp, account);
+
+        const code = PhoneSignInHelper.generateCode();
+        const phoneToken = PhoneSignInHelper.makeToken(Environment.jwtSecret, churchId, phoneDigits, code);
+        const { eligible, emailAccounts } = PhoneSignInHelper.split(await this.phoneCandidates(churchId, phoneDigits));
+        if (eligible.length || emailAccounts.length) {
+          const church = await this.repos.church.loadById(churchId);
+          const text = eligible.length
+            ? PhoneSignInHelper.codeText(church?.name || "", code)
+            : PhoneSignInHelper.emailHintText(church?.name || "", emailAccounts.map((c) => PhoneSignInHelper.maskEmail(c.userEmail || "")));
+          const sent = await (await messagingGateway()).sendSystemText(churchId, phoneDigits, text);
+          if (!sent.success) this.logger.error("Phone sign-in text failed: " + sent.error);
+          AuditLogHelper.log(this.repos, churchId, "", "security", "phone_code_requested", "person", eligible[0]?.personId || emailAccounts[0]?.personId, { sent: sent.success, emailHint: !eligible.length }, AuditLogHelper.getClientIp(req));
+        }
+        // Same answer whether or not the number is on file, so this can't be used to look people up.
+        return this.json({ texted: true, phoneToken }, 200);
+      } catch (e) {
+        if (Environment.currentEnvironment === "dev") throw e;
+        this.logger.error(e);
+        return this.error(["Unexpected error"]);
+      }
+    });
+  }
+
+  @httpPost("/loginWithPhoneCode")
+  public async loginWithPhoneCode(req: express.Request<{}, {}, { phoneToken: string; code: string; personId?: string; appName?: string }>, res: express.Response): Promise<unknown> {
+    return this.actionWrapperAnon(req, res, async () => {
+      try {
+        const ip = AuditLogHelper.getClientIp(req);
+        const payload = PhoneSignInHelper.readToken(Environment.jwtSecret, (req.body?.phoneToken || "").toString());
+        if (!payload) return this.json({ errors: ["That code has expired. Ask for a new one."] }, 400);
+
+        const rateLimitIp = LoginRateLimiter.getClientIp(req);
+        const account = PHONE_VERIFY_BUCKET + payload.c + ":" + payload.p;
+        if (!(await LoginRateLimiter.allow(this.repos, rateLimitIp, account, LoginRateLimiter.maxPerAccountStrict))) return this.json({ errors: ["Too many requests"] }, 429);
+
+        const spentKey = PHONE_SPENT_BUCKET + payload.n;
+        const alreadySpent = (await this.repos.loginAttempt.loadCount(spentKey, LoginRateLimiter.windowSeconds)) > 0;
+        if (alreadySpent || !PhoneSignInHelper.codeMatches(Environment.jwtSecret, payload, (req.body?.code || "").toString())) {
+          await LoginRateLimiter.recordFailure(this.repos, rateLimitIp, account);
+          AuditLogHelper.logLogin(this.repos, payload.c, "", false, ip, { reason: "Invalid phone sign-in code" });
+          return this.json({ errors: ["Invalid or expired code"] }, 400);
+        }
+
+        const { eligible } = PhoneSignInHelper.split(await this.phoneCandidates(payload.c, payload.p));
+        if (!eligible.length) return this.json({ errors: ["This number isn't on file at this church, or that account signs in with email."] }, 400);
+        // A family may share one phone: the right code shows who is on it, and the person they pick finishes the sign-in.
+        const chosen = eligible.length === 1 ? eligible[0] : eligible.find((c) => c.personId === req.body?.personId);
+        if (!chosen) return this.json({ choosePerson: eligible.map((c) => ({ id: c.personId, name: c.name })) }, 200);
+
+        // Spend the token before signing in; of two racing requests with the same code, at most one gets past here.
+        await this.repos.loginAttempt.increment(spentKey, LoginRateLimiter.windowSeconds);
+        if ((await this.repos.loginAttempt.loadCount(spentKey, LoginRateLimiter.windowSeconds)) > 1) return this.json({ errors: ["Invalid or expired code"] }, 400);
+        await LoginRateLimiter.clearFailures(this.repos, account, rateLimitIp);
+
+        const user = await this.userForPhonePerson(payload.c, chosen);
+        if (await this.repos.userMfa.isEnabled(user.id)) return this.json({ mfaRequired: true, mfaToken: MfaHelper.createLoginToken(user.id) }, 200);
+        return await this.completeLogin(user, req.body?.appName, ip, null, { method: "phoneCode" });
+      } catch (e) {
+        if (Environment.currentEnvironment === "dev") throw e;
+        this.logger.error(e);
+        return this.error(["Unexpected error"]);
+      }
+    });
+  }
+
+  /** Living people in the church with this mobile number who haven't opted out of texts, with any account they have here. */
+  private async phoneCandidates(churchId: string, phoneDigits: string): Promise<PhoneCandidate[]> {
+    const ids = await this.repos.person.loadIdsByMobileDigits(churchId, phoneDigits);
+    if (!ids.length) return [];
+    const people = (await this.repos.person.loadByIds(churchId, ids)) as PersonRow[];
+    const result: PhoneCandidate[] = [];
+    for (const p of people.slice(0, 10)) {
+      if (p.removed === true || p.removed === 1 || p.smsOptedOut === true || p.smsOptedOut === 1) continue;
+      const uc = (await this.repos.userChurch.loadByPersonId(p.id, churchId)) as { userId?: string; email?: string } | null;
+      const name = [p.nickName || p.firstName, p.lastName].filter(Boolean).join(" ") || p.displayName || "";
+      result.push({ personId: p.id, name, userId: uc?.userId, userEmail: uc?.email || null });
+    }
+    return result;
+  }
+
+  /** The phone-only account for this person, made on first sign-in. It has no email and no password anyone knows. */
+  private async userForPhonePerson(churchId: string, candidate: PhoneCandidate): Promise<User> {
+    if (candidate.userId) {
+      const existing = await this.repos.user.load(candidate.userId);
+      if (existing) return existing;
+    }
+    const person = ((await this.repos.person.loadByIds(churchId, [candidate.personId])) as PersonRow[])[0];
+    const user: User = { email: null, firstName: person?.firstName || "", lastName: person?.lastName || "", password: bcrypt.hashSync(crypto.randomBytes(24).toString("hex"), 10) };
+    const saved = await this.repos.user.save(user);
+    await this.repos.userChurch.save({ userId: saved.id, churchId, personId: candidate.personId });
+    AuditLogHelper.log(this.repos, churchId, saved.id, "security", "phone_account_created", "person", candidate.personId, {}, "");
+    return saved;
   }
 
   // Burns the login guid before anything else awaits, so a concurrent request can never observe it as unused.
