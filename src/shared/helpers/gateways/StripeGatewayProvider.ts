@@ -101,7 +101,9 @@ export class StripeGatewayProvider implements IGatewayProvider {
       if (stripeEvent.type === "charge.succeeded" && (subscriptionEvent || eventData.payment_intent)) {
         shouldProcess = false;
       }
-      if (stripeEvent.type === "payment_intent.succeeded" && eventData.invoice) {
+      // Flock & Fund: newer Stripe API versions no longer put `invoice` on the PaymentIntent, so a monthly
+      // payment was recorded twice (once here, once from invoice.paid). Its description still says so.
+      if (stripeEvent.type === "payment_intent.succeeded" && (eventData.invoice || subscriptionEvent)) {
         // This is a subscription payment - handled by invoice.paid
         shouldProcess = false;
       }

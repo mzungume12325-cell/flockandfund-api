@@ -54,7 +54,8 @@ async function api(method: string, path: string, body?: unknown, anon = false) {
 // Stripe can't reach a local server, so its events are read from the church's account and
 // handed to the local webhook, signed the way Stripe signs them.
 const delivered = new Set<string>();
-const startedAt = Math.floor(Date.now() / 1000) - 5;
+// Three hours back, so events an earlier, interrupted run never delivered arrive too (the webhook skips ones it has seen).
+const startedAt = Math.floor(Date.now() / 1000) - 3 * 3600;
 async function deliverEvents(): Promise<string[]> {
   const events: Stripe.Event[] = [];
   for await (const e of stripe.events.list({ created: { gte: startedAt }, limit: 100 }, onChurch)) events.push(e);
@@ -87,6 +88,8 @@ let donationId = "";
 let paymentIntentId = "";
 let chargeCents = 0;
 let expectedFee = 0;
+let card: { customerId: string; paymentMethod: { id: string } } | null = null;
+let fundId = "";
 
 try {
   await step("log in to the demo church", async () => {
@@ -105,6 +108,8 @@ try {
       ["cnct" + churchId.slice(0, 7), churchId, process.env.STRIPE_CONNECT_PUBLISHABLE_KEY || "pk_test_local", EncryptionHelper.encrypt("connect:" + ACCOUNT), JSON.stringify({ connectAccountId: ACCOUNT })]
     );
   });
+
+  await step("events an earlier run left undelivered are caught up", async () => { await deliverEvents(); });
 
   await step("the staff app is told the church is ready for cards", async () => {
     const s = await api("GET", "/giving/connect/status");
@@ -134,10 +139,11 @@ try {
 
   await step("a card gift is charged on the church's account with our fee", async () => {
     const funds = await api("GET", "/giving/funds");
-    const card = await api("POST", "/giving/paymentmethods/addcard", { id: "pm_card_visa", personId, email: "giver@example.com", name: "Test Giver", provider: "stripe" });
-    assert.ok(card.customerId, "no customer came back");
+    fundId = funds[0].id;
+    card = await api("POST", "/giving/paymentmethods/addcard", { id: "pm_card_visa", personId, email: "giver@example.com", name: "Test Giver", provider: "stripe" });
+    assert.ok(card?.customerId, "no customer came back");
     const result = await api("POST", "/giving/donate/charge", {
-      provider: "stripe", id: card.paymentMethod.id, customerId: card.customerId, type: "card", amount: chargeCents / 100,
+      provider: "stripe", id: card!.paymentMethod.id, customerId: card!.customerId, type: "card", amount: chargeCents / 100,
       funds: [{ id: funds[0].id, amount: 100 }], person: { id: personId, email: "giver@example.com", name: "Test Giver" }, notes: "connect-check", church: { churchURL: "http://grace.localhost:3301/donate" }
     });
     paymentIntentId = result.id;
@@ -196,6 +202,34 @@ try {
     for (let i = 0; i < 10 && (s.balance?.waiting || s.balance?.differenceCents); i++) { await sleep(2000); await deliverEvents(); s = await stripeBooks(); }
     assert.equal(s.balance.waiting, 0, `still waiting: ${JSON.stringify(s.balance)}`);
     assert.equal(s.balance.differenceCents, 0, JSON.stringify(s.balance));
+  });
+
+  await step("a monthly gift carries our share and its first payment lands in the books", async () => {
+    const sub = await api("POST", "/giving/donate/subscribe", {
+      provider: "stripe", id: card!.paymentMethod.id, customerId: card!.customerId, type: "card", amount: 25,
+      interval: { interval: "month", interval_count: 1 }, funds: [{ id: fundId, amount: 25 }], person: { id: personId, email: "giver@example.com", name: "Test Giver" }
+    });
+    try {
+      const live = await stripe.subscriptions.retrieve(sub.id, { expand: ["latest_invoice"] }, onChurch);
+      assert.equal(live.application_fee_percent, 0.55);
+      const invoice = live.latest_invoice as Stripe.Invoice;
+      assert.equal(invoice.status, "paid");
+      await deliverUntil("invoice.paid");
+      await sleep(3000); await deliverEvents();
+      const charges = await stripe.charges.list({ customer: card!.customerId, limit: 1 }, onChurch);
+      const [rows] = await giving.execute("SELECT amount FROM donations WHERE churchId = ? AND transactionId IN (?, ?, ?)", [churchId, invoice.id, String(charges.data[0].payment_intent), charges.data[0].id]);
+      assert.equal((rows as any[]).length, 1, "the monthly gift's first payment should be recorded once, not once per Stripe event");
+      assert.equal(Number((rows as any[])[0].amount), 25);
+      const fees = await stripe.applicationFees.list({ limit: 1 });
+      assert.equal(fees.data[0].amount, 14, "0.55% of $25.00, as Stripe rounds it");
+      await sleep(4000); await deliverEvents();
+      let s = await stripeBooks();
+      for (let i = 0; i < 10 && (s.balance?.waiting || s.balance?.differenceCents); i++) { await sleep(2000); await deliverEvents(); s = await stripeBooks(); }
+      assert.equal(s.balance.waiting, 0, `still waiting: ${JSON.stringify(s.balance)}`);
+      assert.equal(s.balance.differenceCents, 0, JSON.stringify(s.balance));
+    } finally {
+      await api("DELETE", `/giving/subscriptions/${sub.id}?provider=stripe`);
+    }
   });
 
   console.log(`\nAll ${passed} steps passed.`);

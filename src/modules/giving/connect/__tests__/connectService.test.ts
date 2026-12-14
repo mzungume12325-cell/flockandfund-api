@@ -39,6 +39,8 @@ describe("Connect giving: where a church stands with Stripe", () => {
 describe("Connect giving: our share of a monthly gift", () => {
   it("is 0.55% of a card gift", () => {
     assert.equal(ConnectService.subscriptionFeePercent(100, "card"), 0.55);
+    // $25.00 at 0.55% is 13.75¢; the rate must not be worked back from the rounded 14¢.
+    assert.equal(ConnectService.subscriptionFeePercent(25, "card"), 0.55);
   });
 
   it("never comes to more than the $5 cap", () => {

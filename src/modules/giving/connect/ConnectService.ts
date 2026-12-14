@@ -3,7 +3,7 @@ import { getDb } from "../db/index.js";
 import type { Gateway } from "../models/index.js";
 import type { GatewayRepo } from "../repositories/GatewayRepo.js";
 import { ConnectPlatform, connectAccountOf, connectKeyFor, isConnectKey } from "./ConnectPlatform.js";
-import { platformFeeCents, quoteGift, STRIPE_RATES, type PaymentMethodKind } from "./fees.js";
+import { PLATFORM_BANDS, PLATFORM_FEE_CAP_CENTS, platformFeeCents, quoteGift, STRIPE_RATES, type PaymentMethodKind } from "./fees.js";
 
 // What a church's own Stripe account looks like to us, and the fee on each gift.
 
@@ -83,10 +83,12 @@ export class ConnectService {
   static subscriptionFeePercent(amount: number, method: PaymentMethodKind): number {
     const cents = Math.round(amount * 100);
     if (method !== "card" || !(cents > 0)) return 0;
-    return Math.floor((platformFeeCents(cents, 0, "card") / cents) * 10_000) / 100;
+    // The first band's rate, or less when that would pass the cap. Never worked back from rounded cents, which could round up.
+    const capPercent = Math.floor((PLATFORM_FEE_CAP_CENTS / cents) * 10_000) / 100;
+    return Math.min(PLATFORM_BANDS[0].basisPoints / 100, capPercent);
   }
 
-  static async status(churchId: string, repo: Pick<GatewayRepo, "loadAll">): Promise<ConnectStatus> {
+  static async status(churchId: string, repo: Pick<GatewayRepo, "loadAll" | "save">): Promise<ConnectStatus> {
     const off: ConnectStatus = { available: false, state: "off", accountId: null, cards: false, bank: false, stillNeeded: [], testMode: true };
     const settings = ConnectPlatform.settings();
     if (!settings) return off;
@@ -95,7 +97,19 @@ export class ConnectService {
     const accountId = gateway ? connectAccountOfGateway(gateway) : null;
     if (!accountId) return { ...base, state: "not_started" };
     const account = await ConnectPlatform.v2<V2Account>("GET", `/v2/core/accounts/${accountId}?include[0]=configuration.merchant&include[1]=requirements`);
-    return { ...base, accountId, ...stateOf(account) };
+    const status = { ...base, accountId, ...stateOf(account) };
+    if (status.state === "ready" && !gateway!.productId) await this.ensureProduct(gateway!, repo);
+    return status;
+  }
+
+  /** Monthly gifts need a "Donation" product on the church's account (B1 makes one when a key is saved). */
+  static async ensureProduct(gateway: Gateway, repo: Pick<GatewayRepo, "save">): Promise<void> {
+    try {
+      const product = await ConnectPlatform.clientForKey(gatewayKey(gateway)).products.create({ name: "Donation", metadata: { churchId: gateway.churchId || "" } });
+      await repo.save({ ...gateway, productId: product.id });
+    } catch (err) {
+      console.error("[connect] could not make the Donation product:", (err as Error)?.message);
+    }
   }
 
   /** Open the church's own Stripe account (once) and remember it as the church's gateway. */
