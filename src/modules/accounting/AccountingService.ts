@@ -77,16 +77,24 @@ export interface SetupInput {
   currency?: string;
   /** How each giving fund goes into the books: the church's main fund, or a fund of its own. */
   funds?: { givingFundId: string; name?: string; kind: "general" | "restricted" | "unrestricted" }[];
+  /** The church's main bank account: names the Checking account and makes it ready for bank files. */
+  checking?: { name?: string; last4?: string | null };
 }
 
 export async function setup(ctx: Ctx, input: SetupInput) {
   const funds = Array.isArray(input.funds) ? input.funds : [];
   if (funds.filter((f) => f.kind === "general").length > 1) fail("BAD_INPUT", "only one giving fund can be the church's main (General) fund");
   for (const f of funds) if (!["general", "restricted", "unrestricted"].includes(f.kind)) fail("BAD_INPUT", "each fund is general, restricted or unrestricted");
+  const last4 = str(obj(input.checking).last4)?.trim();
+  if (last4 && !/^\d{4}$/.test(last4)) fail("BAD_INPUT", "the last 4 digits of the bank account are four numbers");
   const known = new Map((await givingFunds(ctx)).map((f) => [f.id, f.name]));
   for (const f of funds) if (!known.has(f.givingFundId)) fail("UNKNOWN_FUND", "one of those giving funds isn't this church's");
   const { generalFundId } = await setupChurch(ctx.db, { churchId: ctx.churchId, timeZone: input.timeZone, fiscalYearStartMonth: input.fiscalYearStartMonth, currency: input.currency });
   for (const f of funds) await linkOrCreateFund(ctx, generalFundId, f);
+  const checking = await ctx.db.selectFrom("acctAccounts").select("id").where("churchId", "=", ctx.churchId).where("code", "=", "1000").executeTakeFirstOrThrow();
+  const bankName = str(obj(input.checking).name)?.trim() || "Checking";
+  await updateAccount(ctx.db, { churchId: ctx.churchId, accountId: checking.id, name: bankName });
+  await createBankAccount(ctx.db, { churchId: ctx.churchId, accountId: checking.id, name: bankName, last4: str(obj(input.checking).last4)?.trim() || null });
   return status(ctx);
 }
 

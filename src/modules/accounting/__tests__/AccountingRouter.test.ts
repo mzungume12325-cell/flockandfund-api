@@ -117,11 +117,13 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
 
   it("setup takes the church from the login, never from the request", async () => {
     const otherFund = (await dbs.b1.selectFrom("funds").select("id").where("churchId", "=", other).executeTakeFirstOrThrow()).id as string;
+    assert.equal((await call("POST", "/setup", treasurer, { checking: { last4: "12" } })).status, 400);
     const bad = await call("POST", "/setup", treasurer, { funds: [{ givingFundId: otherFund, kind: "restricted" }] });
     assert.equal(bad.status, 404, "another church's giving fund is refused");
     const res = await ok("POST", "/setup", treasurer, {
       churchId: other,
       timeZone: "America/Chicago",
+      checking: { name: "First Bank checking", last4: "4821" },
       funds: [{ givingFundId: b1General, kind: "general" }, { givingFundId: b1Missions, kind: "restricted" }]
     });
     assert.equal(res.enabled, true);
@@ -193,8 +195,13 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
   });
 
   it("the bank file comes in, the deposit matches its line, and a bank fee is added from its line", async () => {
-    const bank = await ok("POST", "/bank/accounts", treasurer, { accountId: checking, name: "First Bank checking", last4: "4821" });
-    bankAccountId = bank.id;
+    // Setup already made the bank account for Checking.
+    const made = (await ok("GET", "/chart", treasurer)).bankAccounts;
+    assert.equal(made.length, 1);
+    assert.equal(made[0].name, "First Bank checking");
+    assert.equal(made[0].last4, "4821");
+    bankAccountId = made[0].id;
+    assert.equal((await call("POST", "/bank/accounts", treasurer, { accountId: checking, name: "Again" })).body.error.code, "ALREADY_EXISTS");
     const csv = "Date,Description,Amount\n10/08/2026,DEPOSIT,325.50\n10/15/2026,MONTHLY SERVICE FEE,-12.00\n";
     const imp = await ok("POST", `/bank/accounts/${bankAccountId}/import`, treasurer, { fileName: "october.csv", text: csv, mapping: { date: "Date", description: "Description", amount: "Amount", dateOrder: "MDY" } });
     assert.equal(imp.added, 2);
