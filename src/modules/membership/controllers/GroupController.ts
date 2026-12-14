@@ -216,6 +216,17 @@ export class GroupController extends MembershipBaseController {
   }
 
   // Custom POST implementation (slug generation)
+  // Weekly check-in on or off for one group. A leader of the group may flip it, as well as staff who edit groups.
+  @httpPost("/:id/selfCheckin")
+  public async setSelfCheckin(@requestParam("id") id: string, req: express.Request<{}, {}, { enabled?: boolean }>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.checkAccess(Permissions.groups.edit) && !au.leaderGroupIds?.includes(id)) return this.json({}, 401);
+      const enabled = req.body?.enabled === true;
+      await this.repos.group.setSelfCheckin(au.churchId, id, enabled);
+      return { id, selfCheckin: enabled };
+    });
+  }
+
   @httpPost("/")
   public async save(req: express.Request<{}, {}, Group[]>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {

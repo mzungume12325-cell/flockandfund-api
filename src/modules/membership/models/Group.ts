@@ -33,6 +33,8 @@ export class Group {
   // Group chat feeds; both default on. Enforced by the messaging module's post gate.
   public discussionsEnabled?: boolean;
   public announcementsEnabled?: boolean;
+  // Weekly check-in: members tap "I'm here" themselves. Off until a leader turns it on.
+  public selfCheckin?: boolean;
 
   public memberCount?: number;
   public importKey?: string;

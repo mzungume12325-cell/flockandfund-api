@@ -19,6 +19,10 @@ export class GroupRepo {
     return group.id ? this.update(group) : this.create(group);
   }
 
+  public async setSelfCheckin(churchId: string, id: string, enabled: boolean) {
+    await getDb().updateTable("groups").set({ selfCheckin: enabled }).where("id", "=", id).where("churchId", "=", churchId).execute();
+  }
+
   private async create(group: Group): Promise<Group> {
     group.id = UniqueIdHelper.shortId();
     this.convertFromModel(group);
@@ -42,6 +46,7 @@ export class GroupRepo {
       joinPolicy: group.joinPolicy ?? "open",
       discussionsEnabled: group.discussionsEnabled ?? true,
       announcementsEnabled: group.announcementsEnabled ?? true,
+      selfCheckin: group.selfCheckin ?? false,
       archived: group.archived ?? false,
       publicRoster: group.publicRoster ?? false,
       confidential: group.confidential ?? false,
@@ -80,6 +85,8 @@ export class GroupRepo {
       joinPolicy: group.joinPolicy ?? "open",
       discussionsEnabled: group.discussionsEnabled ?? true,
       announcementsEnabled: group.announcementsEnabled ?? true,
+      // Left as it is when the caller does not send it, so an older screen cannot switch it off.
+      selfCheckin: group.selfCheckin,
       archived: group.archived ?? false,
       publicRoster: group.publicRoster ?? false,
       // Explicit false so un-setting confidential persists (Kysely drops undefined).
@@ -262,6 +269,7 @@ export class GroupRepo {
       joinPolicy: (row.joinPolicy as Group["joinPolicy"]) ?? "open",
       discussionsEnabled: row.discussionsEnabled === undefined || row.discussionsEnabled === null ? true : !!row.discussionsEnabled,
       announcementsEnabled: row.announcementsEnabled === undefined || row.announcementsEnabled === null ? true : !!row.announcementsEnabled,
+      selfCheckin: !!row.selfCheckin,
       archived: row.archived,
       publicRoster: row.publicRoster,
       confidential: row.confidential,

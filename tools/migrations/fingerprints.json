@@ -958,6 +958,17 @@
     }
    ],
    "schemaChanges": 3
+  },
+  "2026-12-14_group_self_checkin": {
+   "checks": [
+    {
+     "kind": "column",
+     "table": "groups",
+     "column": "selfCheckin",
+     "present": true
+    }
+   ],
+   "schemaChanges": 1
   }
  },
  "attendance": {

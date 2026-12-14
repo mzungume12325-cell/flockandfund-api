@@ -6,6 +6,7 @@ import { VisitSession, Visit, Session, ServiceTime } from "../models/index.js";
 import { Permissions, Environment } from "../../../shared/helpers/index.js";
 import { WebhookDispatcher } from "../../../shared/webhooks/index.js";
 import { CheckedInByHelper } from "../helpers/CheckedInByHelper.js";
+import { SelfCheckinHelper } from "../helpers/SelfCheckinHelper.js";
 
 // The fields read from membership's /groupmembers/basic/:groupId response.
 export interface GroupMemberBasic {
@@ -89,6 +90,92 @@ export class VisitSessionController extends AttendanceBaseController {
         }
         return {};
       }
+    });
+  }
+
+  // Weekly check-in. A member of a group that has it switched on marks themselves here for this week:
+  // no attendance permission needed, and only ever for themselves.
+  private async selfCheckinGate(au: { churchId: string; personId?: string; groupIds?: string[]; leaderGroupIds?: string[] }, groupId: string) {
+    if (!groupId || !au.personId) return { status: 400, error: "groupId is required" };
+    if (!au.groupIds?.includes(groupId) && !au.leaderGroupIds?.includes(groupId)) return { status: 401, error: "Not a member of this group" };
+    // Lazy import: the gateway chain pulls in DB/env modules the unit-test harness doesn't stub.
+    const { getMembershipModuleGateway } = await import("../../../shared/modules/MembershipModuleGateway.js");
+    const group = await getMembershipModuleGateway().loadGroup(au.churchId, groupId);
+    if (!group) return { status: 404, error: "Group not found" };
+    return { status: 200, enabled: SelfCheckinHelper.isOn(group.selfCheckin) };
+  }
+
+  private async selfCheckinStatus(churchId: string, groupId: string, personId: string, day: string, enabled: boolean) {
+    const { from, to } = SelfCheckinHelper.week(day);
+    const sessions = await this.repos.session.loadWeekForPerson(churchId, groupId, from, to, personId);
+    const mine = sessions.find((s) => Number(s.mine) > 0);
+    const latest = mine || sessions[0];
+    return { enabled, checkedIn: !!mine, sessionId: latest?.id || null, sessionDate: latest?.sessionDate || null, count: latest ? Number(latest.visitCount) : 0, weekStart: from, weekEnd: to };
+  }
+
+  @httpGet("/self")
+  public async getSelf(req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      const groupId = req.query.groupId?.toString() || "";
+      const gate = await this.selfCheckinGate(au, groupId);
+      if (gate.status !== 200) return this.json({ error: gate.error }, gate.status);
+      return this.selfCheckinStatus(au.churchId, groupId, au.personId, SelfCheckinHelper.day(req.query.date?.toString()), !!gate.enabled);
+    });
+  }
+
+  @httpPost("/self")
+  public async postSelf(req: express.Request<{}, {}, { groupId?: string; date?: string }>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      const groupId = req.body?.groupId || "";
+      const gate = await this.selfCheckinGate(au, groupId);
+      if (gate.status !== 200) return this.json({ error: gate.error }, gate.status);
+      if (!gate.enabled) return this.json({ error: "Weekly check-in is off for this group" }, 403);
+      const day = SelfCheckinHelper.day(req.body?.date);
+      const before = await this.selfCheckinStatus(au.churchId, groupId, au.personId, day, true);
+      if (before.checkedIn) return before;
+
+      let session: Session = await this.repos.session.loadGroupMeeting(au.churchId, groupId, day);
+      if (!session) {
+        session = await this.repos.session.save({ churchId: au.churchId, groupId, sessionDate: day as unknown as Date });
+        await WebhookDispatcher.emit(au.churchId, "session.created", session);
+      }
+      let visit: Visit = await this.repos.visit.loadForSessionPerson(au.churchId, session.id, au.personId);
+      if (visit == null) visit = await this.repos.visit.save({ addedBy: au.id, checkinTime: new Date(), churchId: au.churchId, personId: au.personId, visitDate: day as unknown as Date, groupId });
+      const existing = await this.repos.visitSession.loadByVisitIdSessionId(au.churchId, visit.id, session.id);
+      if (existing == null) {
+        const vs: VisitSession = { churchId: au.churchId, sessionId: session.id, visitId: visit.id };
+        await this.repos.visitSession.save(vs);
+        await WebhookDispatcher.emit(au.churchId, "attendance.recorded", { ...visit, visitSessions: [vs] });
+      }
+      return this.selfCheckinStatus(au.churchId, groupId, au.personId, day, true);
+    });
+  }
+
+  // Undo: takes the member back out of this week's meeting. Works with the switch off too, so nobody is stuck.
+  // authz-exempt: selfCheckinGate() checks group membership, and only au.personId's own check-in is removed
+  @httpDelete("/self")
+  public async deleteSelf(req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      const groupId = req.query.groupId?.toString() || "";
+      const gate = await this.selfCheckinGate(au, groupId);
+      if (gate.status !== 200) return this.json({ error: gate.error }, gate.status);
+      const day = SelfCheckinHelper.day(req.query.date?.toString());
+      const { from, to } = SelfCheckinHelper.week(day);
+      const sessions = await this.repos.session.loadWeekForPerson(au.churchId, groupId, from, to, au.personId);
+      for (const s of sessions.filter((x) => Number(x.mine) > 0)) {
+        const visit: Visit = await this.repos.visit.loadForSessionPerson(au.churchId, s.id, au.personId);
+        if (visit === null) continue;
+        const existing = await this.repos.visitSession.loadByVisitIdSessionId(au.churchId, visit.id, s.id);
+        if (existing !== null) await this.repos.visitSession.delete(au.churchId, existing.id);
+        const left: VisitSession[] = ((await this.repos.visitSession.loadByVisitId(au.churchId, visit.id)) as VisitSession[]) || [];
+        if (left.length === 0) await this.repos.visit.delete(au.churchId, visit.id);
+        // A meeting that only existed because of this check-in goes too, so leaders see no empty meeting.
+        if (Number(s.visitCount) <= 1) {
+          const meeting: Session = await this.repos.session.load(au.churchId, s.id);
+          if (meeting && !meeting.notes) await this.repos.session.delete(au.churchId, s.id);
+        }
+      }
+      return this.selfCheckinStatus(au.churchId, groupId, au.personId, day, !!gate.enabled);
     });
   }
 
