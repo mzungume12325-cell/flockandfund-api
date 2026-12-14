@@ -1,7 +1,6 @@
 import { CurrencyHelper } from "@churchapps/apihelper";
 import dayjs from "dayjs";
 import { RepoManager } from "../../../shared/infrastructure/RepoManager.js";
-import { Environment } from "../../../shared/helpers/Environment.js";
 import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
 import { TransactionalEmailHelper } from "../../../shared/helpers/TransactionalEmailHelper.js";
 import { Donation, EventLog, Subscription } from "../models/index.js";
