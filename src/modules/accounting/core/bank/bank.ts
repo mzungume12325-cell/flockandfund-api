@@ -183,6 +183,16 @@ export async function autoMatch(db: Kysely<AccountingDatabase>, input: { churchI
   });
 }
 
+/**
+ * Match again inside a transaction that is already writing the books: a Stripe payout that posts
+ * after its bank line was imported finds that line here, so the line is never left looking like
+ * new money (which would count the payout's gifts twice).
+ */
+export async function autoMatchInTransaction(trx: Trx, churchId: string, bankAccountId: string, matchedBy: string): Promise<number> {
+  const bank = await lockedBankAccount(trx, churchId, bankAccountId);
+  return (await autoMatchWithin(trx, churchId, bank, matchedBy)).matched;
+}
+
 /** Bank lines not matched and not ignored. */
 async function openTxns(trx: Trx, churchId: string, bankAccountId: string): Promise<AcctBankTxnsTable[]> {
   return trx.selectFrom("acctBankTxns as t").selectAll("t")

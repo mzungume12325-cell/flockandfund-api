@@ -6,6 +6,7 @@ import { newId } from "../ids.js";
 import { addDays, nowUtc } from "../dates.js";
 import { postEntryInTransaction, reverseEntryInTransaction, type LineInput } from "../posting/PostingService.js";
 import { dollars, fail, ID, lockChurch, roleAccount, text } from "../money/common.js";
+import { autoMatchInTransaction } from "../bank/bank.js";
 import {
   checkCurrency, checkStripeCents, checkStripeId, checkUnix, churchDay, dayStartUtc, splitFees, spread, txnKind, unixToUtc, utcToMs,
   type StripeApplicationFeeRefundInput, type StripeBalanceTransactionInput, type StripePayoutInput, type TxnKind,
@@ -891,6 +892,8 @@ async function processPayout(db: Db, churchId: string, payoutRowId: string, now:
       sourceType: "payout", sourceId: p.stripePayoutId, idempotencyKey: `payout:${p.stripePayoutId}`, postedBy: POSTED_BY, lines,
     });
     await update({ postStatus: "posted", entryId: posted.entry.id, bankAccountId: bank.id, problem: problem?.slice(0, 500) ?? null });
+    // Its bank line may already be in: pair them now so the line never looks like new money.
+    await autoMatchInTransaction(trx, churchId, bank.id, "automatic match (Stripe payout)");
     if (problem && (diff || notes.some((n) => n.startsWith("giving record")))) await raiseAlert(trx, churchId, MISMATCH_ALERT, `${memo}: ${problem}`);
     return true;
   });

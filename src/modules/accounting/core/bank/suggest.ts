@@ -21,6 +21,16 @@ export function payeeKey(description: string): string {
   return key.length >= 4 ? key : "";
 }
 
+/**
+ * A bank line that looks like a Stripe payout: money in, with Stripe named in the description
+ * (banks print "STRIPE TRANSFER", "STRIPE PAYMENTS" and the like). Once Stripe is linked, such a
+ * line is matched to the payout's own entry, never added to the books as new money: the gifts in
+ * it are already there.
+ */
+export function looksLikeStripePayout(description: string, amountCents: number): boolean {
+  return amountCents > 0 && /\bSTRIPE\b/i.test(description);
+}
+
 export interface PastChoice { accountId: string; fundId: string; description: string; times: number }
 
 /** The latest category and fund chosen for each payee on this bank account, money in and money out kept apart. */
@@ -38,7 +48,8 @@ export async function pastChoices(db: Kysely<AccountingDatabase>, input: { churc
     .orderBy("e.entryNumber").execute();
   for (const row of rows) {
     const key = choiceKey(row.description, Number(row.amountCents));
-    if (!key) continue;
+    // A payout added as income by hand is never offered again: it would count gifts twice.
+    if (!key || looksLikeStripePayout(row.description, Number(row.amountCents))) continue;
     out.set(key, { accountId: row.accountId, fundId: row.fundId, description: row.description, times: (out.get(key)?.times ?? 0) + 1 });
   }
   return out;
