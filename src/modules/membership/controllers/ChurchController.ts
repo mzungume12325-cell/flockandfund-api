@@ -318,6 +318,8 @@ export class ChurchController extends MembershipBaseController {
   public async addChurch(req: express.Request<{}, {}, RegisterChurchRequest>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {
       if (!au?.id) return this.json({}, 401);
+      // Flock & Fund: during the pilot, churches are set up by us, not by whoever finds the address.
+      if (process.env.CHURCH_SIGNUP === "closed") return this.json({ errors: ["New churches are added by invitation during the pilot. Write to hello@flockandfund.com."] }, 403);
       const validationErrors = validationResult(req);
       if (!validationErrors.isEmpty()) {
         return res.status(400).json({ errors: validationErrors.array() });
