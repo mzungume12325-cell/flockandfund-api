@@ -9,9 +9,8 @@
 //   $30,000, 0.20% above $30,000. Only the part of a gift inside each band
 //   gets that band's rate.
 // - Capped at $5 per gift.
-// - Our fee is on card gifts only. Bank (ACH) gifts carry no platform fee,
-//   but they still count toward the month's giving, so they move a church
-//   into the lower bands sooner.
+// - Our fee is on card and bank (ACH) gifts alike (Luca, 2026-12-14: bank
+//   gifts were fee-free until then). Both count toward the month's giving.
 //
 // Stripe's own fee here is an ESTIMATE, used only to size Cover the Fees.
 // The ledger always records the actual fee from the Stripe balance
@@ -77,7 +76,7 @@ export function platformFeeCents(
 ): number {
   assertCents("amountCents", amountCents);
   assertCents("monthToDateCents", monthToDateCents);
-  if (method !== "card" || amountCents === 0) return 0;
+  if (amountCents === 0) return 0;
 
   let start = monthToDateCents;
   const end = monthToDateCents + amountCents;

@@ -30,8 +30,10 @@ test("$5 cap per gift", () => {
   assert.equal(platformFeeCents(90_909, 0), 500); // exactly at the cap
 });
 
-test("no platform fee on bank (ACH) gifts", () => {
-  assert.equal(platformFeeCents(10_000, 0, "ach"), 0);
+test("bank (ACH) gifts carry the same banded fee and cap as cards", () => {
+  assert.equal(platformFeeCents(10_000, 0, "ach"), 55);
+  assert.equal(platformFeeCents(10_000, 995_000, "ach"), platformFeeCents(10_000, 995_000, "card"));
+  assert.equal(platformFeeCents(500_000, 0, "ach"), 500);
 });
 
 test("whole-month fees match the pricing doc", () => {
@@ -78,13 +80,15 @@ test("covered $100 card gift is $103.14 and the church nets $100", () => {
   assert.equal(q.coveredCents, 314);
 });
 
-test("covered bank gift has no platform fee and respects the $5 Stripe cap", () => {
+test("covered bank gift carries our fee and respects both $5 caps", () => {
   const small = quoteGift({ giftCents: 10_000, monthToDateCents: 0, method: "ach", coverFees: true });
-  assert.equal(small.platformFeeCents, 0);
+  assert.equal(small.platformFeeCents, 56);
+  assert.equal(small.stripeFeeCents, 81);
   assert.equal(small.netToChurchCents, 10_000);
-  assert.equal(small.chargeCents, 10_081);
+  assert.equal(small.chargeCents, 10_137);
   const big = quoteGift({ giftCents: 1_000_000, monthToDateCents: 0, method: "ach", coverFees: true });
-  assert.equal(big.chargeCents, 1_000_500);
+  assert.equal(big.platformFeeCents, 500);
+  assert.equal(big.chargeCents, 1_001_000);
   assert.equal(big.netToChurchCents, 1_000_000);
 });
 

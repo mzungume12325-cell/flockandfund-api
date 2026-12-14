@@ -36,7 +36,9 @@ export class EventLogRepo {
       customerId: model.customerId,
       provider: model.provider,
       providerId: model.providerId,
-      eventType: model.eventType,
+      // The column is varchar(50); some Stripe event names are longer (financial_connections.account.…, 69 characters),
+      // and a failed insert made the whole webhook answer 500, so Stripe kept retrying the event.
+      eventType: model.eventType?.slice(0, 50),
       message: model.message,
       status: model.status,
       created: model.created,

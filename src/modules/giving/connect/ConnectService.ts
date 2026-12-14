@@ -72,9 +72,9 @@ export class ConnectService {
     return Math.max(0, cents);
   }
 
-  /** Our fee, in cents, on a gift about to be charged. Bank gifts carry none. */
+  /** Our fee, in cents, on a gift about to be charged, card or bank. */
   static async feeCents(churchId: string, chargeCents: number, method: PaymentMethodKind, now = new Date()): Promise<number> {
-    if (method !== "card" || !(chargeCents > 0)) return 0;
+    if (!(chargeCents > 0)) return 0;
     return platformFeeCents(chargeCents, await this.monthToDateCents(churchId, now), method);
   }
 
@@ -94,7 +94,7 @@ export class ConnectService {
    */
   static subscriptionFeePercent(amount: number, method: PaymentMethodKind): number {
     const cents = Math.round(amount * 100);
-    if (method !== "card" || !(cents > 0)) return 0;
+    if (!(cents > 0)) return 0;
     // The first band's rate, or less when that would pass the cap. Never worked back from rounded cents, which could round up.
     const capPercent = Math.floor((PLATFORM_FEE_CAP_CENTS / cents) * 10_000) / 100;
     return Math.min(PLATFORM_BANDS[0].basisPoints / 100, capPercent);

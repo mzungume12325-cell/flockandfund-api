@@ -1,6 +1,6 @@
 // End-to-end check of BANK (ACH) gifts on Connect, against Stripe's SANDBOX and the LOCAL databases:
 // the bank-rate Cover the Fees quote, a bank account saved through B1's own route on the church's account,
-// a bank gift charged with no platform fee, Stripe's events delivered to the local webhook, the gift
+// a bank gift charged with our banded platform fee (since 2026-12-14), Stripe's events delivered to the local webhook, the gift
 // recorded once and the books agreeing with Stripe; then a bank gift that the bank returns.
 //
 //   1. Run tools/connect-check.ts once first (it points the church's gateway at the sandbox account).
@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 import Stripe from "stripe";
 import mysql from "mysql2/promise";
+import { platformFeeCents, quoteGift } from "../src/modules/giving/connect/fees.js";
 
 const API = process.env.API || "http://localhost:8099";
 const KEY = process.env.STRIPE_CONNECT_SECRET_KEY || "";
@@ -118,6 +119,11 @@ async function chargeBank(bank: { paymentMethodId: string; customerId: string },
   return result.id as string;
 }
 
+/** The church's online giving so far this month, counted the way the server counts it for the fee bands. */
+const monthToDateCents = async () => {
+  const [rows] = await giving.execute("SELECT COALESCE(SUM(amount),0) AS total FROM donations WHERE churchId = ? AND donationDate >= DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-01') AND transactionId IS NOT NULL AND transactionId <> '' AND COALESCE(status,'complete') NOT IN ('failed','refunded')", [churchId]);
+  return Math.round(Number((rows as any[])[0].total) * 100);
+};
 const donationsFor = async (pi: string) => (await giving.execute("SELECT id, amount, status, method FROM donations WHERE churchId = ? AND transactionId = ?", [churchId, pi]))[0] as any[];
 
 let churchId = "";
@@ -147,14 +153,18 @@ try {
 
   await step("earlier undelivered events are caught up", async () => { await deliverEvents(); });
 
-  await step("Cover the Fees on a bank gift is Stripe's bank rate (0.8%), not the card rate", async () => {
+  await step("Cover the Fees on a bank gift is Stripe's bank rate (0.8%) plus our banded fee, not the card rate", async () => {
+    const mtd = await monthToDateCents();
+    const covered = (gift: number) => quoteGift({ giftCents: gift * 100, monthToDateCents: mtd, method: "ach", coverFees: true }).coveredCents / 100;
     const bankFee = await api("POST", `/giving/donate/fee?churchId=${churchId}`, { provider: "stripe", type: "ach", amount: 100 }, true);
     const cardFee = await api("POST", `/giving/donate/fee?churchId=${churchId}`, { provider: "stripe", type: "card", amount: 100 }, true);
     console.log(`     $100 gift: bank adds $${bankFee.calculatedFee.toFixed(2)}, card adds $${cardFee.calculatedFee.toFixed(2)}`);
-    assert.equal(bankFee.calculatedFee, 0.81);
+    assert.equal(bankFee.calculatedFee, covered(100));
+    assert.ok(bankFee.calculatedFee > 0.81, "our fee is in the bank quote");
     assert.ok(cardFee.calculatedFee > 3, "the card quote is unchanged");
     const big = await api("POST", `/giving/donate/fee?churchId=${churchId}`, { provider: "stripe", type: "ach", amount: 2000 }, true);
-    assert.equal(big.calculatedFee, 5, "Stripe caps bank fees at $5");
+    assert.equal(big.calculatedFee, covered(2000), "both $5 caps hold");
+    assert.ok(big.calculatedFee <= 10.01, `a $2,000 bank gift adds ${big.calculatedFee}`);
   });
 
   await step("a bank account is saved on the church's account through the giving routes", async () => {
@@ -164,13 +174,15 @@ try {
     assert.equal(pm.us_bank_account?.last4, "6789");
   });
 
-  await step("a $50 bank gift is charged on the church's account with no platform fee", async () => {
+  await step("a $50 bank gift is charged on the church's account with our banded fee", async () => {
+    const expected = platformFeeCents(5000, await monthToDateCents(), "ach");
     goodPi = await chargeBank(bank!, 50, "connect-ach-check");
     const pi = await stripe.paymentIntents.retrieve(goodPi, {}, onChurch);
     assert.ok(["processing", "succeeded"].includes(pi.status), `payment is ${pi.status}`);
     assert.equal(pi.amount, 5000);
-    assert.equal(pi.application_fee_amount ?? 0, 0, "bank gifts carry no platform fee");
-    console.log(`     ${goodPi} is ${pi.status}`);
+    assert.ok(expected > 0);
+    assert.equal(pi.application_fee_amount ?? 0, expected, `our fee should be ${expected}¢`);
+    console.log(`     ${goodPi} is ${pi.status}, our fee ${expected}¢`);
   });
 
   await step("when the bank payment clears, B1 records the gift exactly once", async () => {
@@ -194,6 +206,11 @@ try {
     await deliverEvents();
     const rows = await donationsFor(badPi);
     assert.ok(rows.every((r) => r.status === "failed"), `recorded as ${JSON.stringify(rows)}`);
+    // The church must not end up paying our fee on money it never got.
+    const pi = await stripe.paymentIntents.retrieve(badPi, { expand: ["latest_charge.application_fee"] }, onChurch);
+    const fee = (pi.latest_charge as Stripe.Charge | null)?.application_fee as Stripe.ApplicationFee | null;
+    console.log(`     returned gift: our fee ${fee ? `${fee.amount}¢, given back ${fee.amount_refunded}¢` : "never taken"}`);
+    assert.ok(!fee || fee.amount_refunded === fee.amount, "our fee on a returned bank gift is given back in full");
   });
 
   await step("after the returned gift the books still agree with Stripe", async () => { await booksAgree(); });

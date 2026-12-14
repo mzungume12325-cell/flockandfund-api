@@ -49,8 +49,9 @@ describe("Connect giving: our share of a monthly gift", () => {
     assert.ok((2000 * percent) / 100 <= 5);
   });
 
-  it("is nothing on a bank gift or a zero amount", () => {
-    assert.equal(ConnectService.subscriptionFeePercent(100, "ach"), 0);
+  it("is the same on a bank gift, and nothing on a zero amount", () => {
+    assert.equal(ConnectService.subscriptionFeePercent(100, "ach"), 0.55);
+    assert.equal(ConnectService.subscriptionFeePercent(2000, "ach"), 0.25);
     assert.equal(ConnectService.subscriptionFeePercent(0, "card"), 0);
   });
 });
