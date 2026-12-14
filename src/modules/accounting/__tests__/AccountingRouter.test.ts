@@ -8,6 +8,7 @@ import { setAccountingPoolsForTests } from "../AccountingDb.js";
 import { allowed, createAccountingRouter, errorReply, ROUTES, safeError, whoIs } from "../AccountingRouter.js";
 import { entrySize, monthEnd, spreadYear } from "../AccountingService.js";
 import { LedgerError } from "../core/errors.js";
+import { setupChurch } from "../core/setup/setupChurch.js";
 import { addGift, createTestDbs, id, mysqlReachable, type TestDbs } from "./testDb.js";
 
 // Dates are in October and November 2026: a month can only be closed once it is over.
@@ -278,6 +279,37 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
     await ok("POST", "/budget", treasurer, { fiscalYear: 2026, lines: [{ accountId: fees.id, yearCents: 0 }] });
     const cleared = (await ok("GET", "/budget?fiscalYear=2026&throughMonth=10", treasurer)).rows.find((r: { accountId: string }) => r.accountId === fees.id);
     assert.equal(cleared?.yearBudgetCents ?? 0, 0);
+  });
+
+  it("setup that stopped partway can be finished by running it again", async () => {
+    const half = id("CHC");
+    const pat = token(half, "close");
+    // What a dropped connection leaves behind: settings and the chart, but no bank account.
+    await setupChurch(dbs.accounting, { churchId: half });
+    const stuck = await ok("GET", "/status", pat);
+    assert.equal(stuck.enabled, true);
+    assert.equal(stuck.setupDone, false);
+    const done = await ok("POST", "/setup", pat, { checking: { name: "Town Bank", last4: "9911" } });
+    assert.equal(done.setupDone, true);
+    const chart = await ok("GET", "/chart", pat);
+    assert.equal(chart.bankAccounts.length, 1);
+    assert.equal(chart.bankAccounts[0].name, "Town Bank");
+    assert.equal((await call("POST", "/setup", pat, {})).body.error.code, "ALREADY_SET_UP");
+  });
+
+  it("a church months behind can close every finished month in one go", async () => {
+    const late = id("CHD");
+    const pat = token(late, "close");
+    await ok("POST", "/setup", pat, {});
+    await ok("POST", "/start", pat, { startDate: "2026-03-01" });
+    const home = await ok("GET", "/home", pat);
+    assert.equal(home.nextClose, "2026-03-31");
+    assert.ok(home.closeUpTo > home.nextClose);
+    const closed = await ok("POST", "/close", pat, { throughDate: home.closeUpTo, acceptWarnings: true });
+    assert.equal(closed.settings.lockedThroughDate, home.closeUpTo);
+    const after = await ok("GET", "/home", pat);
+    assert.equal(after.nextClose, null);
+    assert.equal(after.closeUpTo, null);
   });
 
   it("another church can't see or touch any of it", async () => {

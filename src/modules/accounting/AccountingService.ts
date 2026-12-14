@@ -62,7 +62,9 @@ const source = (ctx: Ctx) => {
 export async function status(ctx: Ctx) {
   const s = await ctx.db.selectFrom("acctSettings").selectAll().where("churchId", "=", ctx.churchId).executeTakeFirst();
   if (!s) return { enabled: false as const };
-  return { enabled: true as const, settings: s, today: churchToday(s.timeZone), openingDone: !!s.cutoverDate };
+  // Setup's last step is the bank account. Without one, setup stopped partway and can be run again.
+  const bank = await ctx.db.selectFrom("acctBankAccounts").select("id").where("churchId", "=", ctx.churchId).limit(1).executeTakeFirst();
+  return { enabled: true as const, setupDone: !!bank, settings: s, today: churchToday(s.timeZone), openingDone: !!s.cutoverDate };
 }
 
 /** A MySQL BIT column arrives as a one-byte Buffer, a TINYINT as a number, a JSON copy as true/false. */
@@ -95,8 +97,15 @@ export async function setup(ctx: Ctx, input: SetupInput) {
   if (last4 && !/^\d{4}$/.test(last4)) fail("BAD_INPUT", "the last 4 digits of the bank account are four numbers");
   const known = new Map((await givingFunds(ctx)).map((f) => [f.id, f.name]));
   for (const f of funds) if (!known.has(f.givingFundId)) fail("UNKNOWN_FUND", "one of those giving funds isn't this church's");
-  const { generalFundId } = await setupChurch(ctx.db, { churchId: ctx.churchId, timeZone: input.timeZone, fiscalYearStartMonth: input.fiscalYearStartMonth, currency: input.currency });
-  for (const f of funds) await linkOrCreateFund(ctx, generalFundId, f);
+  // Setup takes several steps. If an earlier try stopped partway (the connection dropped), this
+  // one picks up where it stopped instead of answering "already set up" and leaving the church stuck.
+  const before = await status(ctx);
+  if (before.enabled && before.setupDone) fail("ALREADY_SET_UP", "accounting is already switched on for this church");
+  const generalFundId = before.enabled
+    ? before.settings.generalFundId
+    : (await setupChurch(ctx.db, { churchId: ctx.churchId, timeZone: input.timeZone, fiscalYearStartMonth: input.fiscalYearStartMonth, currency: input.currency })).generalFundId;
+  const linked = new Set((await givingFunds(ctx)).filter((f) => f.accountingFundId).map((f) => f.id));
+  for (const f of funds) if (!linked.has(f.givingFundId)) await linkOrCreateFund(ctx, generalFundId, f);
   const checking = await ctx.db.selectFrom("acctAccounts").select("id").where("churchId", "=", ctx.churchId).where("code", "=", "1000").executeTakeFirstOrThrow();
   const bankName = str(obj(input.checking).name)?.trim() || "Checking";
   await updateAccount(ctx.db, { churchId: ctx.churchId, accountId: checking.id, name: bankName });
@@ -252,7 +261,9 @@ export async function home(ctx: Ctx) {
     recent,
     alerts: openAlerts,
     toDo: { undepositedCount: waiting.count, undepositedCents: waiting.cents, bankLinesToMatch: Number(bank?.n ?? 0), alerts: openAlerts.length },
-    nextClose: candidate < today ? candidate : null
+    nextClose: candidate < today ? candidate : null,
+    // More than one month behind (a start day long ago): every finished month can be closed in one go.
+    closeUpTo: candidate < prevMonthEnd(today) ? prevMonthEnd(today) : null
   };
 }
 
