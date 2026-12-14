@@ -30,6 +30,12 @@ export class TextingConfigHelper {
       };
     }
 
+    // Telnyx (flock-and-fund) is our own provider class; it joins the @churchapps/texting list the first time a church that uses it is loaded.
+    if (p.provider?.toLowerCase() === "telnyx") {
+      const { registerTelnyx } = await import("./TelnyxProvider.js");
+      registerTelnyx();
+    }
+
     return {
       providerName: p.provider,
       churchId,

@@ -45,10 +45,17 @@ export class SmsOptOutHelper {
     return START_WORDS.has(keyword(text));
   }
 
-  // Providers post different shapes (Twilio-style form fields, Clearstream/TextInChurch JSON); pull the sender and the reply text.
+  // Providers post different shapes (Twilio-style form fields, Clearstream/TextInChurch JSON, Telnyx events); pull the sender and the reply text.
   static parse(body: unknown): { from: string; text: string } {
     const b = (body || {}) as InboundSmsFields;
     const data = (b.data || b.message || {}) as InboundSmsFields;
+    // Telnyx wraps the message as { data: { event_type, payload: { from: { phone_number }, text } } }. Its sent and delivered events carry our own outgoing text, so only a received message counts.
+    if (typeof data.event_type === "string") {
+      if (data.event_type !== "message.received") return { from: "", text: "" };
+      const payload = (data.payload || {}) as InboundSmsFields;
+      const sender = (payload.from || {}) as InboundSmsFields;
+      return { from: first(sender.phone_number), text: first(payload.text) };
+    }
     const from = first(b.From, b.from, b.phone, b.mobile_number, b.sender, data.from, data.mobile_number, data.subscriber?.mobile_number, b.subscriber?.mobile_number);
     const text = first(b.Body, b.body, b.text, b.keyword, typeof b.message === "string" ? b.message : "", data.text, data.body, data.keyword);
     return { from, text };

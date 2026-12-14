@@ -42,6 +42,11 @@ describe("SmsOptOutHelper", () => {
     assert.deepEqual(SmsOptOutHelper.parse({ From: "+15550101000", Body: "STOP" }), { from: "+15550101000", text: "STOP" });
     assert.deepEqual(SmsOptOutHelper.parse({ data: { subscriber: { mobile_number: "5550101000" }, text: "stop" } }), { from: "5550101000", text: "stop" });
     assert.deepEqual(SmsOptOutHelper.parse({ from: "5550101000", message: "Stop" }), { from: "5550101000", text: "Stop" });
+    const telnyx = (event_type: string) => ({ data: { event_type, payload: { from: { phone_number: "+13125550001" }, text: "STOP", to: [{ phone_number: "+18335550002" }] } }, meta: { attempt: 1 } });
+    assert.deepEqual(SmsOptOutHelper.parse(telnyx("message.received")), { from: "+13125550001", text: "STOP" });
+    // Telnyx also posts our own outgoing texts back (sent, finalized); those must never opt anyone out.
+    assert.deepEqual(SmsOptOutHelper.parse(telnyx("message.finalized")), { from: "", text: "" });
+    assert.deepEqual(SmsOptOutHelper.parse(telnyx("message.sent")), { from: "", text: "" });
   });
 
   it("recognizes START and UNSTOP as opt-in replies", () => {
