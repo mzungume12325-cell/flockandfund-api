@@ -4,6 +4,7 @@ import { Environment } from "./shared/helpers/Environment.js";
 import { KyselyPool } from "./shared/infrastructure/KyselyPool.js";
 import { startRailwayCron } from "./shared/infrastructure/RailwayCron.js";
 import { startAccountingJobs } from "./modules/accounting/index.js";
+import { installResendMail } from "./resendMail.js";
 import { fileURLToPath } from "url";
 
 // Load .env for local dev. In Lambda there is no .env file; dotenv returns silently.
@@ -13,6 +14,7 @@ dotenv.config();
 const startServer = async () => {
   try {
     const app = await createApp();
+    installResendMail();
     const port = Environment.port;
 
     const server = app.listen(port, () => {

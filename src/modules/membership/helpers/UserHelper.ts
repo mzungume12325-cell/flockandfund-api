@@ -79,7 +79,7 @@ export class UserHelper {
   }
 
   static sendWelcomeEmail(email: string, code: string, _appName: string, _appUrl: string): Promise<void> {
-    const appName = "ChurchApps";
+    const appName = "Flock & Fund";
     const appUrl = Environment.b1AdminRoot;
 
     const contents =
@@ -91,7 +91,7 @@ export class UserHelper {
   }
 
   static sendInviteEmail(email: string, personName: string, contextName: string, churchName: string, loginLink: string, actionLabel: string, inviterEmail?: string): Promise<void> {
-    const appName = churchName || "ChurchApps";
+    const appName = churchName || "Flock & Fund";
     const appUrl = Environment.b1AdminRoot;
     const subject = "You've been added to " + contextName.replace(/[\r\n]/g, " ");
     const contents =
@@ -108,7 +108,7 @@ export class UserHelper {
   }
 
   static sendForgotEmail(email: string, code: string, _appName: string, _appUrl: string): Promise<void> {
-    const appName = "ChurchApps";
+    const appName = "Flock & Fund";
     const appUrl = Environment.b1AdminRoot;
 
     const contents =
@@ -120,7 +120,7 @@ export class UserHelper {
   }
 
   static sendLoginCodeEmail(email: string, code: string): Promise<void> {
-    const appName = "ChurchApps";
+    const appName = "Flock & Fund";
     const appUrl = Environment.b1AdminRoot;
 
     const contents =
