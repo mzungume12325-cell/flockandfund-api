@@ -75,6 +75,8 @@ export const ROUTES: Route[] = [
   ["post", "/close", "close", (c, r) => svc.close(c, r.body)],
   ["post", "/close/reopen", "close", (c, r) => svc.reopen(c, r.body)],
 
+  ["get", "/budget", "view", (c, r) => svc.budget(c, Number(q(r, "fiscalYear")), Number(q(r, "throughMonth")))],
+  ["post", "/budget", "edit", (c, r) => svc.saveBudget(c, r.body)],
   ["get", "/reports/funds", "view", (c, r) => svc.reportFunds(c, q(r, "from"), q(r, "to"))],
   ["get", "/reports/activities", "view", (c, r) => svc.reportActivities(c, q(r, "from"), q(r, "to"))],
   ["get", "/reports/position", "view", (c, r) => svc.reportPosition(c, q(r, "asOf"))],

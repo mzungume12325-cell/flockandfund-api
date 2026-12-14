@@ -6,7 +6,7 @@ import express from "express";
 import type { AuthenticatedUser } from "@churchapps/apihelper";
 import { setAccountingPoolsForTests } from "../AccountingDb.js";
 import { allowed, createAccountingRouter, errorReply, ROUTES, safeError, whoIs } from "../AccountingRouter.js";
-import { entrySize, monthEnd } from "../AccountingService.js";
+import { entrySize, monthEnd, spreadYear } from "../AccountingService.js";
 import { LedgerError } from "../core/errors.js";
 import { addGift, createTestDbs, id, mysqlReachable, type TestDbs } from "./testDb.js";
 
@@ -265,6 +265,21 @@ describe("accounting over HTTP", { skip: !reachable }, () => {
     assert.equal((await call("POST", "/bank/accounts/new", treasurer, { name: "reserve" })).status, 400);
   });
 
+  it("saves a budget for the year and shows it beside what has come in so far", async () => {
+    const chart = await ok("GET", "/chart", treasurer);
+    const fees = chart.accounts.find((a: { name: string }) => /bank/i.test(a.name) && /fee/i.test(a.name)) ?? chart.accounts.find((a: { type: string }) => a.type === "expense");
+    assert.equal((await call("POST", "/budget", token(grace, "view"), {})).status, 403);
+    assert.equal((await call("POST", "/budget", treasurer, { fiscalYear: 2026, lines: [{ accountId: fees.id, yearCents: -5 }] })).status, 400);
+    await ok("POST", "/budget", treasurer, { fiscalYear: 2026, lines: [{ accountId: fees.id, yearCents: 100000 }] });
+    const b = await ok("GET", "/budget?fiscalYear=2026&throughMonth=10", token(grace, "view"));
+    const row = b.rows.find((r: { accountId: string }) => r.accountId === fees.id);
+    assert.equal(row.yearBudgetCents, 100000);
+    assert.deepEqual(b.mixed, []);
+    await ok("POST", "/budget", treasurer, { fiscalYear: 2026, lines: [{ accountId: fees.id, yearCents: 0 }] });
+    const cleared = (await ok("GET", "/budget?fiscalYear=2026&throughMonth=10", treasurer)).rows.find((r: { accountId: string }) => r.accountId === fees.id);
+    assert.equal(cleared?.yearBudgetCents ?? 0, 0);
+  });
+
   it("another church can't see or touch any of it", async () => {
     const stranger = token(other, "close");
     await ok("POST", "/setup", stranger, {});
@@ -404,6 +419,14 @@ describe("accounting router rules (no database)", () => {
     assert.equal(entrySize([l(1200, "expense"), l(-1200, "asset")]), 1200, "a payment");
     assert.equal(entrySize([l(81200, "asset"), l(50000, "asset"), l(-131200, "income")]), 131200, "a deposit in two funds");
     assert.equal(entrySize([l(300, "net_assets"), l(-300, "net_assets")]), 300, "a release touches no bank account");
+  });
+
+  it("a year's budget spreads over twelve months to the cent", () => {
+    assert.deepEqual(spreadYear(120000), Array(12).fill(10000));
+    const odd = spreadYear(100000);
+    assert.equal(odd.reduce((a, b) => a + b, 0), 100000);
+    assert.deepEqual([odd[0], odd[11]], [8333, 8337]);
+    assert.deepEqual(spreadYear(0), Array(12).fill(0));
   });
 
   it("month ends", () => {

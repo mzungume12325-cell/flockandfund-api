@@ -18,6 +18,7 @@ import { churchToday, closeMonth, reviewClose } from "./core/close/monthClose.js
 import { reopenPeriod } from "./core/periods.js";
 import { fundBalances, financialPosition, statementOfActivities } from "./core/reports/statements.js";
 import { boardPack } from "./core/reports/boardPack.js";
+import { budgetVsActual, getBudget, setBudget } from "./core/reports/budgets.js";
 import { boardPackHtml } from "./core/reports/boardPackHtml.js";
 import { resolveAlert, runQueue, sweepAll, sweepRecent } from "./core/gifts/giftPoster.js";
 
@@ -514,6 +515,36 @@ export async function closeHistory(ctx: Ctx) {
 export const reportFunds = (ctx: Ctx, from: string, to: string) => fundBalances(ctx.db, { churchId: ctx.churchId, from, to });
 export const reportActivities = (ctx: Ctx, from: string, to: string) => statementOfActivities(ctx.db, { churchId: ctx.churchId, from, to });
 export const reportPosition = (ctx: Ctx, asOf: string) => financialPosition(ctx.db, { churchId: ctx.churchId, asOf });
+
+/** One yearly amount as twelve months: equal parts, with the odd cents in the last month. */
+export function spreadYear(yearCents: number): number[] {
+  const each = Math.trunc(yearCents / 12);
+  return Array.from({ length: 12 }, (_, i) => (i < 11 ? each : yearCents - each * 11));
+}
+
+/** The year's budget beside what has really come in and gone out so far, account by account. */
+export async function budget(ctx: Ctx, fiscalYear: number, throughMonth: number) {
+  const [lines, report] = await Promise.all([getBudget(ctx.db, { churchId: ctx.churchId, fiscalYear }), budgetVsActual(ctx.db, { churchId: ctx.churchId, fiscalYear, throughMonth })]);
+  return {
+    fiscalYear,
+    // Accounts budgeted fund by fund: the simple screen shows them but can't change them.
+    mixed: [...new Set(lines.filter((l) => l.fundId !== null).map((l) => l.accountId))],
+    rows: report.rows.map((r) => ({ accountId: r.accountId, type: r.type, ytdActualCents: r.ytdActualCents, yearBudgetCents: r.yearBudgetCents })),
+    totals: report.totals
+  };
+}
+
+/** Save one amount per account for the year, for all funds together. Zero clears the account's budget. */
+export async function saveBudget(ctx: Ctx, b: Record<string, unknown>) {
+  const lines = (Array.isArray(b.lines) ? b.lines : []).map((l) => {
+    const o = obj(l);
+    const yearCents = Number(o.yearCents);
+    if (!Number.isSafeInteger(yearCents) || yearCents < 0) fail("BAD_AMOUNT", "a budget amount is whole cents, zero or more");
+    return { accountId: str(o.accountId) ?? "", fundId: null as string | null, months: spreadYear(yearCents) };
+  });
+  await setBudget(ctx.db, { churchId: ctx.churchId, fiscalYear: Number(b.fiscalYear), lines, updatedBy: ctx.who });
+  return {};
+}
 
 export async function reportBoardPack(ctx: Ctx, fiscalYear: number, month: number, churchName: string) {
   const pack = await boardPack(ctx.db, { churchId: ctx.churchId, fiscalYear, month });
