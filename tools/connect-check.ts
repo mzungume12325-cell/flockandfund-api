@@ -232,6 +232,53 @@ try {
     }
   });
 
+  await step("a later month of a monthly gift gets the banded, capped fee before Stripe charges it", async () => {
+    // Stripe's test clock lets a month pass in seconds. $950 a month: the flat share a new monthly gift starts with
+    // is 0.52% ($4.94, kept under the $5 cap); the real fee for a later month is 0.55% capped at $5.00.
+    const now = Math.floor(Date.now() / 1000);
+    const clock = await stripe.testHelpers.testClocks.create({ frozen_time: now, name: "connect-check" }, onChurch);
+    const ready = async () => { for (let i = 0; i < 60; i++) { if ((await stripe.testHelpers.testClocks.retrieve(clock.id, onChurch)).status === "ready") return; await sleep(2000); } throw new Error("the test clock never finished advancing"); };
+    try {
+      const customer = await stripe.customers.create({ test_clock: clock.id, email: "giver@example.com", name: "Test Giver" }, onChurch);
+      const pm = await stripe.paymentMethods.attach("pm_card_visa", { customer: customer.id }, onChurch);
+      const sub = await api("POST", "/giving/donate/subscribe", {
+        provider: "stripe", id: pm.id, customerId: customer.id, type: "card", amount: 950,
+        interval: { interval: "month", interval_count: 1 }, funds: [{ id: fundId, amount: 950 }], person: { id: personId, email: "giver@example.com", name: "Test Giver" }
+      });
+      const first = await stripe.subscriptions.retrieve(sub.id, onChurch);
+      assert.equal(first.customer, customer.id, "the monthly gift should be on the test-clock giver");
+      assert.equal(first.application_fee_percent, 0.52);
+      await deliverUntil("invoice.paid");
+
+      // Stop a minute after the month turns: Stripe has made the draft and will not charge it for about an hour.
+      const renews = Number((first as any).items?.data?.[0]?.current_period_end ?? (first as any).current_period_end);
+      assert.ok(renews > now, "could not read when the monthly gift renews");
+      await stripe.testHelpers.testClocks.advance(clock.id, { frozen_time: renews + 60 }, onChurch);
+      await ready();
+      const seen = await deliverUntil("invoice.created");
+      const drafts = await stripe.invoices.list({ subscription: sub.id, status: "draft", limit: 1 }, onChurch);
+      assert.equal(drafts.data.length, 1, "expected next month's draft invoice (saw " + seen.join(", ") + ")");
+      const draft = await stripe.invoices.retrieve(drafts.data[0].id, onChurch);
+      assert.equal(draft.application_fee_amount, 500, "our fee on the draft should be the capped $5.00");
+
+      await stripe.testHelpers.testClocks.advance(clock.id, { frozen_time: renews + 3 * 3600 }, onChurch);
+      await ready();
+      const paid = await stripe.invoices.retrieve(draft.id, onChurch);
+      assert.equal(paid.status, "paid");
+      const fees = await stripe.applicationFees.list({ limit: 2 });
+      assert.deepEqual(fees.data.map((x) => x.amount), [500, 494], "newest first: the later month at $5.00, the first payment at 0.52%");
+      await sleep(3000); await deliverEvents();
+      let s = await stripeBooks();
+      for (let i = 0; i < 10 && (s.balance?.waiting || s.balance?.differenceCents); i++) { await sleep(2000); await deliverEvents(); s = await stripeBooks(); }
+      console.log("     books after two test-clock payments: " + JSON.stringify({ waiting: s.balance.waiting, differenceCents: s.balance.differenceCents }));
+      assert.equal(s.balance.differenceCents, 0, JSON.stringify(s.balance));
+      assert.equal(s.balance.waiting, 0, `still waiting: ${JSON.stringify(s.balance)}`);
+      await api("DELETE", `/giving/subscriptions/${sub.id}?provider=stripe`).catch(() => undefined);
+    } finally {
+      await stripe.testHelpers.testClocks.del(clock.id, onChurch).catch(() => undefined);
+    }
+  });
+
   console.log(`\nAll ${passed} steps passed.`);
 } finally {
   await giving.end();

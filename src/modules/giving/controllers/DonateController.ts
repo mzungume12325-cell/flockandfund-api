@@ -146,8 +146,8 @@ export class DonateController extends GivingBaseController {
   @httpPost("/webhook/:provider")
   public async webhook(req: express.Request<{ provider: string }, {}, unknown>, res: express.Response): Promise<unknown> {
     return this.actionWrapperAnon(req, res, async () => {
-      // authz-exempt: provider webhook; churchId from query, request authenticated by gateway signature
       // Flock & Fund: churches on Connect share one address with no churchId; the event names the account.
+      // authz-exempt: provider webhook; churchId from query, request authenticated by gateway signature
       const churchId = req.query.churchId?.toString() || (req.params.provider?.toLowerCase() === "stripe" ? await churchForEvent(req.body, this.repos.gateway) : null);
       if (!churchId) return this.json({ error: "Missing churchId parameter" }, 400);
 
@@ -175,7 +175,12 @@ export class DonateController extends GivingBaseController {
         }
 
         // Flock & Fund: the books hear about every verified event of a church on Connect (fees, refunds, payouts).
-        if (!req.query.churchId) announce(req.body);
+        // authz-exempt: only asks whether this is the shared Connect address; the signature is already checked
+        if (!req.query.churchId) {
+          announce(req.body);
+          // Flock & Fund: a monthly gift's draft invoice gets our banded fee before Stripe charges it.
+          await (await import("../connect/ConnectInvoices.js")).onConnectEvent(req.body, churchId, gateway);
+        }
 
         if (!webhookResult.shouldProcess) {
           return this.json({}, 200);
