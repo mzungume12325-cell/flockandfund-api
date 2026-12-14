@@ -1,4 +1,4 @@
-import { BlockedIpRepo, ConnectionRepo, ConversationRepo, DeliveryLogRepo, DeviceRepo, DeviceContentRepo, EmailTemplateRepo, MessageRepo, MessageReactionRepo, NotificationRepo, NotificationPreferenceRepo, NotificationPreferenceOverrideRepo, NotificationEntityMuteRepo, ReminderDefinitionRepo, ReminderOccurrenceRepo, ReminderSentLogRepo, ScheduledNotificationRepo, PrivateMessageRepo, TextingProviderRepo, SentTextRepo } from "./index.js";
+import { BlockedIpRepo, ConnectionRepo, ConversationRepo, DeliveryLogRepo, DeviceRepo, DeviceContentRepo, EmailTemplateRepo, MessageRepo, MessageReactionRepo, NotificationRepo, NotificationPreferenceRepo, NotificationPreferenceOverrideRepo, NotificationEntityMuteRepo, ReminderDefinitionRepo, ReminderOccurrenceRepo, ReminderSentLogRepo, ScheduledNotificationRepo, PrivateMessageRepo, TextingProviderRepo, TextingNumberRepo, SentTextRepo } from "./index.js";
 
 export class Repos {
   public blockedIp: BlockedIpRepo;
@@ -20,6 +20,7 @@ export class Repos {
   public scheduledNotification: ScheduledNotificationRepo;
   public privateMessage: PrivateMessageRepo;
   public textingProvider: TextingProviderRepo;
+  public textingNumber: TextingNumberRepo;
   public sentText: SentTextRepo;
 
   public static getCurrent = () => new Repos();
@@ -44,6 +45,7 @@ export class Repos {
     this.scheduledNotification = new ScheduledNotificationRepo();
     this.privateMessage = new PrivateMessageRepo();
     this.textingProvider = new TextingProviderRepo();
+    this.textingNumber = new TextingNumberRepo();
     this.sentText = new SentTextRepo();
   }
 }

@@ -15,6 +15,7 @@ export { ReminderOccurrenceRepo } from "./ReminderOccurrenceRepo.js";
 export { ReminderSentLogRepo } from "./ReminderSentLogRepo.js";
 export { PrivateMessageRepo } from "./PrivateMessageRepo.js";
 export { TextingProviderRepo } from "./TextingProviderRepo.js";
+export { TextingNumberRepo } from "./TextingNumberRepo.js";
 export { SentTextRepo } from "./SentTextRepo.js";
 export { EmailTemplateRepo } from "./EmailTemplateRepo.js";
 export { ScheduledNotificationRepo } from "./ScheduledNotificationRepo.js";

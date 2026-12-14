@@ -34,6 +34,15 @@ export class TextingConfigHelper {
     if (p.provider?.toLowerCase() === "telnyx") {
       const { registerTelnyx } = await import("./TelnyxProvider.js");
       registerTelnyx();
+      // No key of its own: the church texts from a number we hold for it. Our key is used only with that number, and only once the carriers have approved it,
+      // so saving "Telnyx" with an empty key and somebody else's number sends nothing.
+      if (!p.apiKey) {
+        if (!Environment.telnyxApiKey) return null;
+        const { TextingNumberRepo } = await import("../repositories/TextingNumberRepo.js");
+        const held = await new TextingNumberRepo().loadByChurchId(churchId);
+        if (!held || held.status !== "ready" || !held.phoneNumber) return null;
+        return { providerName: p.provider, churchId, apiKey: Environment.telnyxApiKey, apiSecret: "", fromNumber: held.phoneNumber, baseUrl: Environment.telnyxApiUrl };
+      }
     }
 
     return {

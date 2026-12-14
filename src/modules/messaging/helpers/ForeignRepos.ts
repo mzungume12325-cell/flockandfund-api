@@ -18,7 +18,9 @@ export interface ForeignChurchRow {
   name?: string;
   subDomain?: string;
   registrationDate?: Date | string;
+  address1?: string;
   city?: string;
+  zip?: string;
   state?: string;
   country?: string;
 }

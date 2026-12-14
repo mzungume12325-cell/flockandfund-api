@@ -18,3 +18,4 @@ export { TextingProvider } from "./TextingProvider.js";
 export { SentText } from "./SentText.js";
 export { EmailTemplate } from "./EmailTemplate.js";
 export { ScheduledNotification } from "./ScheduledNotification.js";
+export { TextingNumber } from "./TextingNumber.js";

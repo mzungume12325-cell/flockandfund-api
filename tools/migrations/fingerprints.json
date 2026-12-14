@@ -39,12 +39,12 @@
     },
     {
      "kind": "table",
-     "table": "formSubmissions",
+     "table": "forms",
      "present": true
     },
     {
      "kind": "table",
-     "table": "forms",
+     "table": "formSubmissions",
      "present": true
     },
     {
@@ -596,12 +596,12 @@
    "checks": [
     {
      "kind": "table",
-     "table": "personFieldValues",
+     "table": "personFields",
      "present": true
     },
     {
      "kind": "table",
-     "table": "personFields",
+     "table": "personFieldValues",
      "present": true
     }
    ],
@@ -948,12 +948,12 @@
     },
     {
      "kind": "table",
-     "table": "customFieldValues",
+     "table": "customFields",
      "present": true
     },
     {
      "kind": "table",
-     "table": "customFields",
+     "table": "customFieldValues",
      "present": true
     }
    ],
@@ -975,12 +975,12 @@
     },
     {
      "kind": "table",
-     "table": "serviceTimes",
+     "table": "services",
      "present": true
     },
     {
      "kind": "table",
-     "table": "services",
+     "table": "serviceTimes",
      "present": true
     },
     {
@@ -995,12 +995,12 @@
     },
     {
      "kind": "table",
-     "table": "visitSessions",
+     "table": "visits",
      "present": true
     },
     {
      "kind": "table",
-     "table": "visits",
+     "table": "visitSessions",
      "present": true
     }
    ],
@@ -1161,12 +1161,12 @@
     },
     {
      "kind": "table",
-     "table": "bibleVerseTexts",
+     "table": "bibleVerses",
      "present": true
     },
     {
      "kind": "table",
-     "table": "bibleVerses",
+     "table": "bibleVerseTexts",
      "present": true
     },
     {
@@ -1879,6 +1879,17 @@
     }
    ],
    "schemaChanges": 1
+  },
+  "2026-12-02_songs_category": {
+   "checks": [
+    {
+     "kind": "column",
+     "table": "songs",
+     "column": "categoryName",
+     "present": true
+    }
+   ],
+   "schemaChanges": 1
   }
  },
  "giving": {
@@ -1998,7 +2009,7 @@
     {
      "kind": "column",
      "table": "donationBatches",
-     "column": "closedBy",
+     "column": "status",
      "present": true
     },
     {
@@ -2010,7 +2021,7 @@
     {
      "kind": "column",
      "table": "donationBatches",
-     "column": "status",
+     "column": "closedBy",
      "present": true
     }
    ],
@@ -2298,6 +2309,16 @@
     }
    ],
    "schemaChanges": 1
+  },
+  "2026-12-14_texting_numbers": {
+   "checks": [
+    {
+     "kind": "table",
+     "table": "textingNumbers",
+     "present": true
+    }
+   ],
+   "schemaChanges": 1
   }
  },
  "doing": {
@@ -2335,12 +2356,12 @@
     },
     {
      "kind": "table",
-     "table": "planTypes",
+     "table": "plans",
      "present": true
     },
     {
      "kind": "table",
-     "table": "plans",
+     "table": "planTypes",
      "present": true
     },
     {
@@ -2403,17 +2424,17 @@
     },
     {
      "kind": "table",
+     "table": "workflows",
+     "present": true
+    },
+    {
+     "kind": "table",
      "table": "workflowStepRoutes",
      "present": true
     },
     {
      "kind": "table",
      "table": "workflowSteps",
-     "present": true
-    },
-    {
-     "kind": "table",
-     "table": "workflows",
      "present": true
     },
     {
@@ -2425,13 +2446,19 @@
     {
      "kind": "column",
      "table": "tasks",
-     "column": "dueDate",
+     "column": "workflowId",
      "present": true
     },
     {
      "kind": "column",
      "table": "tasks",
-     "column": "pinnedAssignment",
+     "column": "stepId",
+     "present": true
+    },
+    {
+     "kind": "column",
+     "table": "tasks",
+     "column": "dueDate",
      "present": true
     },
     {
@@ -2449,13 +2476,7 @@
     {
      "kind": "column",
      "table": "tasks",
-     "column": "stepId",
-     "present": true
-    },
-    {
-     "kind": "column",
-     "table": "tasks",
-     "column": "workflowId",
+     "column": "pinnedAssignment",
      "present": true
     },
     {
@@ -2531,13 +2552,13 @@
     {
      "kind": "column",
      "table": "workflowTriggers",
-     "column": "recurs",
+     "column": "triggerKind",
      "present": true
     },
     {
      "kind": "column",
      "table": "workflowTriggers",
-     "column": "triggerKind",
+     "column": "recurs",
      "present": true
     },
     {
@@ -2576,6 +2597,12 @@
     {
      "kind": "column",
      "table": "plans",
+     "column": "prepared",
+     "present": true
+    },
+    {
+     "kind": "column",
+     "table": "plans",
      "column": "autoReplaceOnDecline",
      "present": true
     },
@@ -2583,12 +2610,6 @@
      "kind": "column",
      "table": "plans",
      "column": "lastAutofillRunId",
-     "present": true
-    },
-    {
-     "kind": "column",
-     "table": "plans",
-     "column": "prepared",
      "present": true
     },
     {
@@ -2630,13 +2651,13 @@
     {
      "kind": "column",
      "table": "planTypes",
-     "column": "reminderMessage",
+     "column": "reminderOffsets",
      "present": false
     },
     {
      "kind": "column",
      "table": "planTypes",
-     "column": "reminderOffsets",
+     "column": "reminderMessage",
      "present": false
     }
    ],
@@ -2681,15 +2702,15 @@
     {
      "kind": "columnType",
      "table": "planItems",
-     "column": "description",
-     "type": "text",
+     "column": "label",
+     "type": "varchar(255)",
      "nullable": true
     },
     {
      "kind": "columnType",
      "table": "planItems",
-     "column": "label",
-     "type": "varchar(255)",
+     "column": "description",
+     "type": "text",
      "nullable": true
     }
    ],
@@ -2788,14 +2809,14 @@
    "checks": [
     {
      "kind": "column",
-     "table": "planTypes",
-     "column": "lessonTrim",
+     "table": "plans",
+     "column": "lessonTrimWarning",
      "present": true
     },
     {
      "kind": "column",
-     "table": "plans",
-     "column": "lessonTrimWarning",
+     "table": "planTypes",
+     "column": "lessonTrim",
      "present": true
     }
    ],

@@ -11,6 +11,7 @@ export { NotificationPreferenceController } from "./NotificationPreferenceContro
 export { ReminderController } from "./ReminderController.js";
 export { PrivateMessageController } from "./PrivateMessageController.js";
 export { TextingController } from "./TextingController.js";
+export { TextingNumberController } from "./TextingNumberController.js";
 export { EmailTemplateController } from "./EmailTemplateController.js";
 export { WebPushController } from "./WebPushController.js";
 export { ScheduledNotificationController } from "./ScheduledNotificationController.js";

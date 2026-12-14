@@ -55,6 +55,11 @@ export class Environment extends EnvironmentBase {
   static lessonsApi: string;
   static ministryStuffApi: string;
   static ministryStuffServiceKey: string;
+  // Flock & Fund: our own Telnyx account, for churches that get a texting number from us. Empty key = the feature is off.
+  static telnyxApiKey: string;
+  static telnyxApiUrl: string;
+  static telnyxDailySpendLimit: string;
+  static telnyxOptInUrl: string;
   static ministryStuffContentRoot: string;
 
   // Database connections per module
@@ -212,6 +217,10 @@ export class Environment extends EnvironmentBase {
     this.lessonsApi = process.env.LESSONS_API_URL || config.lessonsApi || "";
     this.ministryStuffApi = process.env.MINISTRYSTUFF_API_URL || config.ministryStuffApi || "";
     this.ministryStuffServiceKey = process.env.MINISTRYSTUFF_SERVICE_KEY || "";
+    this.telnyxApiKey = process.env.TELNYX_API_KEY || "";
+    this.telnyxApiUrl = process.env.TELNYX_API_URL || "https://api.telnyx.com/v2";
+    this.telnyxDailySpendLimit = process.env.TELNYX_DAILY_SPEND_LIMIT || "5.00";
+    this.telnyxOptInUrl = process.env.TELNYX_OPT_IN_URL || "";
     this.ministryStuffContentRoot = process.env.MINISTRYSTUFF_CONTENT_ROOT || config.ministryStuffContentRoot || "";
   }
 
