@@ -16,6 +16,7 @@ import { listenForStripeEvents, nightlyStripeSync } from "./AccountingStripe.js"
 const TWO_MINUTES = 2 * 60_000;
 const ONE_DAY = 24 * 60 * 60_000;
 const ONE_HOUR = 60 * 60_000;
+const FIVE_MINUTES = 5 * 60_000;
 /** 09:00 UTC is 3 or 4 in the morning in the central United States. */
 const NIGHTLY_HOUR_UTC = 9;
 let busy = false;
@@ -36,10 +37,10 @@ export async function postRecentGifts() {
   await runQueue(db, source);
 }
 
-export async function nightly() {
+export async function nightly(): Promise<{ churches: number; failed: number } | null> {
   const db = accountingDb();
   const giving = givingDb();
-  if (!db || !giving) return;
+  if (!db || !giving) return null;
   const source = new B1GivingSource(giving, db);
   for (const churchId of await churchesWithAccounting(db)) {
     await sweepAll(db, source, churchId);
@@ -52,12 +53,15 @@ export async function nightly() {
   for (let i = 0; more && i < 50; i++) more = (await runQueue(db, source, { limit: 500 })).results.length === 500;
   // Last, with the night's gifts posted: re-add every entry and re-walk the chain. A problem
   // becomes an alert on the treasurer's Home and a line in the server log.
-  for (const churchId of await churchesWithAccounting(db)) {
+  const churches = await churchesWithAccounting(db);
+  let failed = 0;
+  for (const churchId of churches) {
     try {
       const check = await checkLedgerAndAlert(db, churchId);
-      if (!check.ok) console.error(`[accounting] ledger check FAILED for ${churchId}: ${check.problems.length} problem(s)`);
-    } catch (err) { console.error(`[accounting] ledger check could not run for ${churchId}:`, safeError(err)); }
+      if (!check.ok) { failed++; console.error(`[accounting] ledger check FAILED for ${churchId}: ${check.problems.length} problem(s)`); }
+    } catch (err) { failed++; console.error(`[accounting] ledger check could not run for ${churchId}:`, safeError(err)); }
   }
+  return { churches: churches.length, failed };
 }
 
 /** True once a day, at the first look after the nightly hour. A restart may repeat it, which is harmless. */
@@ -72,10 +76,20 @@ export function startAccountingJobs() {
   setInterval(() => void guarded("recent gifts", postRecentGifts), TWO_MINUTES).unref();
   // A timer of "once every 24 hours" never fires on a server that is redeployed most days, so
   // look every hour and run when the night's turn has come.
+  // A deploy restarts the server, so also look a few minutes after start: on a day with many
+  // deploys an hourly look alone could keep missing the night's turn.
   let lastRunDay: string | null = null;
-  setInterval(() => {
+  const look = () => {
     const now = new Date();
     if (!nightlyDue(now, lastRunDay)) return;
-    void guarded("nightly sweep and ledger check", async () => { await nightly(); lastRunDay = now.toISOString().slice(0, 10); });
-  }, ONE_HOUR).unref();
+    void guarded("nightly sweep and ledger check", async () => {
+      const started = Date.now();
+      const done = await nightly();
+      lastRunDay = now.toISOString().slice(0, 10);
+      // One line a night, so the log shows the check ran even when nothing was wrong.
+      if (done) console.warn(`[accounting] nightly check done: ${done.churches} church(es), ${done.failed} with problems, ${Math.round((Date.now() - started) / 1000)}s`);
+    });
+  };
+  setTimeout(look, FIVE_MINUTES).unref();
+  setInterval(look, ONE_HOUR).unref();
 }
