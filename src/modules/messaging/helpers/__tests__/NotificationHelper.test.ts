@@ -1020,3 +1020,88 @@ describe("NotificationHelper.checkShouldNotify event request discussion", () => 
     assert.equal(createNotificationsSpy.mock.callCount(), 0);
   });
 });
+
+// App Review 1.2: someone who blocked a person hears nothing about that person's messages
+// (no notification row, so no socket ping, push or email digest), while everyone else still does.
+describe("NotificationHelper.checkShouldNotify across a block", () => {
+  let createNotificationsSpy: Mock<typeof NotificationHelper.createNotifications>;
+  let loadBlockerIds: Mock<(churchId: string, blockedPersonId?: string) => Promise<Set<string>>>;
+  const message = { id: "MSG1", churchId: "CHU1", conversationId: "CONV1", displayName: "Sam", content: "Hi" } as Message;
+
+  const setup = (posters: string[], blockers: string[] | Error, extra: RepoMocks = {}) => {
+    loadBlockerIds = mock.fn(async () => {
+      if (blockers instanceof Error) throw blockers;
+      return new Set(blockers);
+    });
+    NotificationHelper.init(asRepos({
+      message: { loadLatestPerPerson: mock.fn(async () => posters.map((personId, i) => ({ personId, messageType: "comment", timeSent: new Date(2026, 11, i + 1) }))) },
+      device: { loadForPerson: mock.fn(async (): Promise<Device[]> => []) },
+      personBlock: { loadBlockerIds },
+      ...extra
+    }));
+  };
+  const people = () => createNotificationsSpy.mock.calls.map((c) => c.arguments[0]);
+
+  beforeEach(() => {
+    loadEventMock = mock.fn<(churchId: string, id: string) => Promise<unknown>>();
+    createNotificationsSpy = mock.method(NotificationHelper, "createNotifications", async () => []);
+  });
+
+  afterEach(() => {
+    createNotificationsSpy.mock.restore();
+  });
+
+  it("leaves a blocker out of a group message's notifications and keeps everyone else", async () => {
+    setup(["SENDER", "BLOCKER", "OTHER"], ["BLOCKER"]);
+    await NotificationHelper.checkShouldNotify({ id: "CONV1", churchId: "CHU1", contentType: "group", contentId: "G1" }, message, "SENDER");
+    assert.deepEqual(people(), [["OTHER"]]);
+  });
+
+  it("looks the blocks up once per message, by sender", async () => {
+    setup(["SENDER", "A", "B", "C"], []);
+    await NotificationHelper.checkShouldNotify({ id: "CONV1", churchId: "CHU1", contentType: "group", contentId: "G1" }, message, "SENDER");
+    assert.equal(loadBlockerIds.mock.callCount(), 1);
+    assertCalledWith(loadBlockerIds, "CHU1", "SENDER");
+    assert.deepEqual(people(), [["A", "B", "C"]]);
+  });
+
+  it("creates nothing when every subscriber blocked the sender", async () => {
+    setup(["SENDER", "BLOCKER"], ["BLOCKER"]);
+    await NotificationHelper.checkShouldNotify({ id: "CONV1", churchId: "CHU1", contentType: "group", contentId: "G1" }, message, "SENDER");
+    assert.equal(createNotificationsSpy.mock.callCount(), 0);
+  });
+
+  it("does not look anything up for an anonymous sender", async () => {
+    setup(["A"], ["A"]);
+    await NotificationHelper.checkShouldNotify({ id: "CONV1", churchId: "CHU1", contentType: "group", contentId: "G1" }, message, "anonymous");
+    assert.equal(loadBlockerIds.mock.callCount(), 0);
+    assert.deepEqual(people(), [["A"]]);
+  });
+
+  it("still notifies when the block lookup fails", async () => {
+    setup(["SENDER", "A"], new Error("db down"));
+    await NotificationHelper.checkShouldNotify({ id: "CONV1", churchId: "CHU1", contentType: "group", contentId: "G1" }, message, "SENDER");
+    assert.deepEqual(people(), [["A"]]);
+  });
+
+  it("leaves blockers out of an event request thread, requester and staff alike", async () => {
+    setup(["STAFF1", "STAFF2"], ["REQ1", "STAFF2"]);
+    loadEventMock.mock.mockImplementationOnce(async () => ({ id: "EVT1", title: "Baptism", requestedBy: "REQ1", resolvedBy: "STAFF3" }));
+    await NotificationHelper.checkShouldNotify({ id: "CONV1", churchId: "CHU1", contentType: "eventRequest", contentId: "EVT1" }, message, "STAFF1");
+    assert.deepEqual(people(), [["STAFF3"]]);
+  });
+
+  it("makes no direct-message notification for a recipient who blocked the sender", async () => {
+    const savedNotifications: Notification[] = [];
+    const pmSave = mock.fn(async (pm: PrivateMessage) => pm);
+    setup([], ["PER_B"], {
+      privateMessage: { loadByConversationId: mock.fn(async () => ({ id: "PM1", churchId: "CHU1", conversationId: "CONV1", fromPersonId: "PER_A", toPersonId: "PER_B" })), save: pmSave },
+      notification: { save: mock.fn(async (n: Notification) => { savedNotifications.push(n); return n; }), loadExistingUnread: mock.fn(async (): Promise<Notification[]> => []) }
+    });
+    sendBulkTypedMessagesMock.mock.resetCalls();
+    await NotificationHelper.checkShouldNotify({ id: "CONV1", churchId: "CHU1", contentType: "privateMessage" }, message, "PER_A");
+    assert.equal(savedNotifications.length, 0);
+    assert.equal(sendBulkTypedMessagesMock.mock.callCount(), 0);
+    assert.equal(pmSave.mock.calls.at(-1)?.arguments[0].notifyPersonId, null);
+  });
+});

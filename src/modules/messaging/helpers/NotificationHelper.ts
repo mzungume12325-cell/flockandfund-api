@@ -512,6 +512,13 @@ export class NotificationHelper {
         });
 
         pm.notifyPersonId = pm.fromPersonId === senderPersonId ? pm.toPersonId : pm.fromPersonId;
+        // Posting is refused across a block; this covers a block made while the message was on its way.
+        if (pm.notifyPersonId && (await NotificationHelper.blockersOf(conversation.churchId, senderPersonId)).has(pm.notifyPersonId)) {
+          this.addDebugStep(debugTrace, "notify-skip-blocked", "warn", { notifyPersonId: pm.notifyPersonId, senderPersonId });
+          pm.notifyPersonId = null;
+          await NotificationHelper.repos.privateMessage.save(pm);
+          break;
+        }
         const recipientDevices = pm.notifyPersonId
           ? await NotificationHelper.repos.device.loadForPerson(conversation.churchId, pm.notifyPersonId)
           : [];
@@ -603,7 +610,12 @@ export class NotificationHelper {
         await NotificationHelper.notifyEventRequest(conversation, senderPersonId);
         break;
       default: {
-        const subscribers = await NotificationHelper.loadSubscribers(conversation, senderPersonId);
+        // People who blocked the sender hear nothing about their messages: no row, so no socket ping, push or email digest.
+        const [allSubscribers, blockers] = await Promise.all([
+          NotificationHelper.loadSubscribers(conversation, senderPersonId),
+          NotificationHelper.blockersOf(conversation.churchId, senderPersonId)
+        ]);
+        const subscribers = allSubscribers.filter((personId) => !blockers.has(personId));
         const recipientDevices = subscribers.length > 0
           ? (await Promise.all(subscribers.map((personId) => NotificationHelper.repos.device.loadForPerson(conversation.churchId, personId)))).flat()
           : [];
@@ -623,6 +635,17 @@ export class NotificationHelper {
         }
         break;
       }
+    }
+  };
+
+  // Who has blocked the sender: one indexed lookup per message. A failed lookup notifies as before rather than dropping everyone's notifications.
+  private static blockersOf = async (churchId: string, senderPersonId: string): Promise<Set<string>> => {
+    if (!churchId || !senderPersonId || senderPersonId === "anonymous") return new Set();
+    try {
+      return await NotificationHelper.repos.personBlock.loadBlockerIds(churchId, senderPersonId);
+    } catch (e) {
+      console.warn("[chat-push] block lookup failed; notifying without it", { churchId, senderPersonId, error: (e as Error)?.message });
+      return new Set();
     }
   };
 
@@ -658,11 +681,13 @@ export class NotificationHelper {
     const event: { id?: string; title?: string | null; requestedBy?: string | null; resolvedBy?: string | null } | null = await getContentModuleGateway().loadEvent(conversation.churchId, conversation.contentId);
     if (!event) return;
     const requesterId = event.requestedBy || "";
-    const staffIds = new Set((await NotificationHelper.loadSubscribers(conversation, senderPersonId)).filter((id) => id !== requesterId));
+    const [subscribers, blockers] = await Promise.all([NotificationHelper.loadSubscribers(conversation, senderPersonId), NotificationHelper.blockersOf(conversation.churchId, senderPersonId)]);
+    const staffIds = new Set(subscribers.filter((id) => id !== requesterId));
     if (event.resolvedBy && event.resolvedBy !== senderPersonId && event.resolvedBy !== requesterId) staffIds.add(event.resolvedBy);
+    blockers.forEach((id) => staffIds.delete(id));
     const message = `New message: ${event.title || "Event"} (event request)`;
     const query = "?request=" + encodeURIComponent(conversation.contentId);
-    if (requesterId && requesterId !== senderPersonId) {
+    if (requesterId && requesterId !== senderPersonId && !blockers.has(requesterId)) {
       await this.createNotifications([requesterId], conversation.churchId, "eventRequest", conversation.contentId, message, "/mobile/myRequests" + query, senderPersonId);
     }
     if (staffIds.size > 0) {

@@ -18,6 +18,13 @@ export class PersonBlockRepo {
     return new Set(rows.map((r) => r.blockedPersonId));
   }
 
+  // Who has blocked this person: one lookup on ix_personBlocks_blocked, used to keep their messages from notifying those people.
+  public async loadBlockerIds(churchId: string, blockedPersonId?: string): Promise<Set<string>> {
+    if (!churchId || !blockedPersonId) return new Set();
+    const rows = await getDb().selectFrom("personBlocks").select("personId").where("churchId", "=", churchId).where("blockedPersonId", "=", blockedPersonId).execute();
+    return new Set(rows.map((r) => r.personId));
+  }
+
   // True when either of the two has blocked the other.
   public async eitherBlocked(churchId: string, a: string, b: string): Promise<boolean> {
     if (!a || !b) return false;
