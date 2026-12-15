@@ -5,6 +5,9 @@ import type { Request, Response } from "express";
 import type { AuthenticatedUser } from "@churchapps/apihelper";
 import type { Conversation, Message } from "../../models/index.js";
 
+// Flock & Fund: nobody in these tests has blocked anyone.
+const noBlocks = { loadBlockedIds: async () => new Set<string>(), eitherBlocked: async () => false };
+
 // conversations.contentType compares case-insensitively in MySQL, so a request for "Person" also loads the
 // "person" note rows. Reads must be gated on each loaded row's stored type, not on the type the caller spelled.
 mock.module("../../../../shared/infrastructure/index.js", { exports: { BaseController: class { constructor(_module?: string) {} async writeAuditLog() {} } } });
@@ -44,7 +47,7 @@ function controllerFor(principal: AuthenticatedUser, stored: Conversation[], pm:
   controller.actionWrapper = (_req, _res, action) => action(principal);
   controller.actionWrapperAnon = (_req, _res, action) => action();
   controller.authUser = () => principal;
-  Object.assign(controller, { repos, json: (obj: unknown, status: number) => ({ obj, status }) });
+  Object.assign(controller, { repos: { personBlock: noBlocks, ...repos }, json: (obj: unknown, status: number) => ({ obj, status }) });
   return controller;
 }
 

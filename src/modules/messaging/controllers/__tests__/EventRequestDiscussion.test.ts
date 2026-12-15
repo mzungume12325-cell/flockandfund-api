@@ -6,6 +6,9 @@ import type { AuthenticatedUser } from "@churchapps/apihelper";
 import type { Conversation, Message } from "../../models/index.js";
 import { assertCalledWith, assertObjectContains, callArgs, objectContains } from "../../../../__tests__/assertHelpers.js";
 
+// Flock & Fund: nobody in these tests has blocked anyone.
+const noBlocks = { loadBlockedIds: async () => new Set<string>(), eitherBlocked: async () => false };
+
 // ChurchAppsSupport#1676: an event request has one thread that calendar staff and the requester share.
 // The raw event row the content gateway hands back, as far as the gate reads it.
 interface EventRow { id: string; approvalStatus?: string | null; requestedBy?: string | null; groupId?: string; notesViewRole?: string }
@@ -77,7 +80,7 @@ function attach<C extends ConversationController | MessageController>(controller
   controller.actionWrapper = (_req, _res, action) => action(principal);
   controller.actionWrapperAnon = (_req, _res, action) => action();
   controller.authUser = () => principal;
-  Object.assign(controller, { repos: r, json: (obj: unknown, status: number): JsonStub => ({ obj, status }) });
+  Object.assign(controller, { repos: { personBlock: noBlocks, ...r }, json: (obj: unknown, status: number): JsonStub => ({ obj, status }) });
   return controller;
 }
 

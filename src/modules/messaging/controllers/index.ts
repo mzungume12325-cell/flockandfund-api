@@ -15,3 +15,5 @@ export { TextingNumberController } from "./TextingNumberController.js";
 export { EmailTemplateController } from "./EmailTemplateController.js";
 export { WebPushController } from "./WebPushController.js";
 export { ScheduledNotificationController } from "./ScheduledNotificationController.js";
+export { MessageReportController } from "./MessageReportController.js";
+export { PersonBlockController } from "./PersonBlockController.js";

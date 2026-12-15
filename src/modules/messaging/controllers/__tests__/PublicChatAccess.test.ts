@@ -6,6 +6,9 @@ import type { AuthenticatedUser } from "@churchapps/apihelper";
 import type { Connection, Conversation, Message, PrivateMessage } from "../../models/index.js";
 import { assertCalledWith, assertCalledWithMatching, assertObjectContains } from "../../../../__tests__/assertHelpers.js";
 
+// Flock & Fund: nobody in these tests has blocked anyone.
+const noBlocks = { loadBlockedIds: async () => new Set<string>(), eitherBlocked: async () => false };
+
 const decrypt = mock.fn((s: string) => `decrypted:${s}`);
 
 // Only the infrastructure is stubbed — MessagingBaseController itself is the real one, so these tests
@@ -55,7 +58,7 @@ function attach<C extends ConversationController | MessageController | Connectio
   controller.actionWrapperAnon = (_req, _res, action) => action();
   controller.authUser = () => au;
   // repos is a partial mock and json() is swapped for a plain stub, so neither matches the real type.
-  Object.assign(controller, { repos, json: (obj: unknown, status: number): JsonStub => ({ obj, status }) });
+  Object.assign(controller, { repos: { personBlock: noBlocks, ...repos }, json: (obj: unknown, status: number): JsonStub => ({ obj, status }) });
   return controller;
 }
 

@@ -19,3 +19,5 @@ export { SentText } from "./SentText.js";
 export { EmailTemplate } from "./EmailTemplate.js";
 export { ScheduledNotification } from "./ScheduledNotification.js";
 export { TextingNumber } from "./TextingNumber.js";
+export { MessageReport } from "./MessageReport.js";
+export { PersonBlock } from "./PersonBlock.js";

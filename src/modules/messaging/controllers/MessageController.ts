@@ -7,6 +7,7 @@ import { DeliveryHelper } from "../helpers/DeliveryHelper.js";
 import { NotificationHelper } from "../helpers/NotificationHelper.js";
 import { MessagePostTimer } from "../helpers/MessagePostTimer.js";
 import { Permissions } from "../../../shared/helpers/Permissions.js";
+import { MessageFilter } from "../helpers/MessageFilter.js";
 
 const contentRoom = (contentType?: string, contentId?: string) =>
   contentType && contentId ? `content-${contentType}-${contentId}` : null;
@@ -19,7 +20,7 @@ export class MessageController extends MessagingBaseController {
       const conv = this.repos.conversation.convertToModel(await this.repos.conversation.loadById(au.churchId, conversationId));
       if (!(await this.canReadConversation(au, conv))) return this.json([], 401);
       const messages: Message[] = await this.repos.message.loadForConversation(au.churchId, conversationId);
-      return this.repos.message.convertAllToModel(messages);
+      return this.withoutBlocked(au, this.repos.message.convertAllToModel(messages));
     });
   }
 
@@ -31,7 +32,7 @@ export class MessageController extends MessagingBaseController {
       const conv = this.repos.conversation.convertToModel(data);
       if (!(await this.canReadConversation(this.authUser(), conv))) return this.json([], 401);
       const messages: Message[] = await this.repos.message.loadForConversation(churchId, conversationId);
-      return this.repos.message.convertAllToModel(messages);
+      return this.withoutBlocked(this.authUser(), this.repos.message.convertAllToModel(messages));
     });
   }
 
@@ -155,6 +156,12 @@ export class MessageController extends MessagingBaseController {
           if (this.isNote(conv?.contentType) && !(await this.canUseNotes(au, conv, "post"))) return this.json({}, 401);
           // New posts need posting rights; an edit's author already participated, so it keeps the author-or-staff rule below.
           if (!message.id && (!conv?.id || !(await timer.timed("canPost", () => this.canPost(au, conv))))) return this.json({}, 401);
+          // Flock & Fund (guideline 1.2): words a church chat never needs are refused, and blocked people cannot
+          // carry on a private conversation. Notes are staff-only records, so the word filter leaves them alone.
+          if (message.messageType !== "subscription" && !this.isNote(conv?.contentType) && MessageFilter.isObjectionable(message.content)) {
+            return this.json({ error: "objectionable", message: "This message has words that can't be posted here." }, 400);
+          }
+          if (!message.id && conv?.contentType === "privateMessage" && (await this.privateBlocked(au, conv))) return this.json({ error: "blocked" }, 403);
           if (message.id) {
             // Editing is author-or-staff only - leaders get delete, not rewrite - and authorship is never reassignable.
             const existing = await this.repos.message.loadById(au.churchId, message.id);
@@ -302,6 +309,22 @@ export class MessageController extends MessagingBaseController {
       return !!conv.contentId && !!au.leaderGroupIds?.includes(conv.contentId);
     }
     return false;
+  }
+
+  // Flock & Fund: leaves out messages from people the caller has blocked (guideline 1.2).
+  private async withoutBlocked(au: AuthenticatedUser | undefined, messages: Message[]): Promise<Message[]> {
+    if (!au?.churchId || !au.personId) return messages;
+    const blocked = await this.repos.personBlock.loadBlockedIds(au.churchId, au.personId);
+    return blocked.size === 0 ? messages : messages.filter((m) => !m.personId || !blocked.has(m.personId));
+  }
+
+  // True when either person in a private conversation has blocked the other.
+  private async privateBlocked(au: AuthenticatedUser, conv: Conversation): Promise<boolean> {
+    const pm = ((conv.id ? await this.repos.privateMessage.loadByConversationId(au.churchId, conv.id) : null)
+      ?? (conv.contentId ? await this.repos.privateMessage.loadById(au.churchId, conv.contentId) : null));
+    if (!pm) return false;
+    const other = pm.fromPersonId === au.personId ? pm.toPersonId : pm.fromPersonId;
+    return this.repos.personBlock.eitherBlocked(au.churchId, au.personId, other);
   }
 
   // Notes share this route with chat, which the universal audit opts out of, so note edits and deletes

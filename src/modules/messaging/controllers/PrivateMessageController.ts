@@ -23,6 +23,10 @@ export class PrivateMessageController extends MessagingBaseController {
         const reason = MessagingSafetyHelper.restrictionReason(p, minimumAge);
         if (reason) return this.json({ errors: [reason] }, 403);
       }
+      // Flock & Fund (guideline 1.2): nobody starts a private conversation across a block, in either direction.
+      for (const conv of req.body) {
+        if (conv.toPersonId && (await this.repos.personBlock.eitherBlocked(au.churchId, au.personId, conv.toPersonId))) return this.json({ errors: ["blocked"] }, 403);
+      }
       for (const conv of req.body) {
         const existing = await this.repos.privateMessage.loadExisting(au.churchId, au.personId, conv.toPersonId);
         if (existing) continue;
@@ -49,7 +53,10 @@ export class PrivateMessageController extends MessagingBaseController {
   @httpGet("/")
   public async getAll(req: express.Request<{}, {}, []>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {
-      const privateMessages: PrivateMessage[] = await this.repos.privateMessage.loadByPersonId(au.churchId, au.personId);
+      // Flock & Fund: conversations with people I blocked are hidden from my list (guideline 1.2).
+      const blocked = await this.repos.personBlock.loadBlockedIds(au.churchId, au.personId);
+      const privateMessages: PrivateMessage[] = (await this.repos.privateMessage.loadByPersonId(au.churchId, au.personId))
+        .filter((pm: PrivateMessage) => !blocked.has(pm.fromPersonId === au.personId ? pm.toPersonId : pm.fromPersonId));
       const messageIds: string[] = [];
       privateMessages.forEach((pm) => {
         if (pm.conversation && pm.conversation.lastPostId && messageIds.indexOf(pm.conversation.lastPostId) === -1) {

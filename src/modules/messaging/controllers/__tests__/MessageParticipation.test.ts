@@ -5,6 +5,9 @@ import type express from "express";
 import type { Conversation, Message, MessageReaction, PrivateMessage } from "../../models/index.js";
 import { assertCalledWith, assertCalledWithMatching } from "../../../../__tests__/assertHelpers.js";
 
+// Flock & Fund: nobody in these tests has blocked anyone.
+const noBlocks = { loadBlockedIds: async () => new Set<string>(), eitherBlocked: async () => false };
+
 // Same shape as PublicChatAccess.test.ts: only infrastructure is stubbed, so the real
 // MessagingBaseController / canParticipate gates run.
 mock.module("../../../../shared/infrastructure/index.js", { exports: { BaseController: class { constructor(_module?: string) {} } } });
@@ -83,7 +86,7 @@ function makeController(opts: ControllerOpts = {}) {
   };
   const controller = new MessageController();
   Object.assign(controller, {
-    repos,
+    repos: { personBlock: noBlocks, ...repos },
     actionWrapper: (_req: express.Request, _res: express.Response, action: (a: typeof au) => unknown) => action(au),
     json: (obj: unknown, status: number) => ({ obj, status })
   });
@@ -256,7 +259,7 @@ describe("ConversationController seeding group feeds", () => {
     };
     const controller = new ConversationController();
     Object.assign(controller, {
-      repos,
+      repos: { personBlock: noBlocks, ...repos },
       actionWrapper: (_req: express.Request, _res: express.Response, action: (a: typeof au) => unknown) => action(au),
       json: (obj: unknown, status: number) => ({ obj, status })
     });
@@ -367,5 +370,33 @@ describe("MessageController.save task notes", () => {
     const { controller, repos } = makeController({ conversation: taskConv, groupIds: ["g1"] });
     assert.equal((await post(controller, "task1")).status, 401);
     assert.equal(repos.message.save.mock.callCount(), 0);
+  });
+});
+
+// Flock & Fund: Report and Block (App Review guideline 1.2).
+describe("MessageController blocks and the word filter", () => {
+  const blockedBy = (controller: MessageController, blocked: string[], either = false) =>
+    Object.assign((controller as unknown as { repos: Record<string, unknown> }).repos, { personBlock: { loadBlockedIds: async () => new Set(blocked), eitherBlocked: async () => either } });
+
+  it("refuses a DM to someone who blocked you (or whom you blocked)", async () => {
+    const { controller, repos } = makeController({ conversation: dmConv, privateMessage: { fromPersonId: "p1", toPersonId: "pY" } });
+    blockedBy(controller, [], true);
+    assert.equal((await post(controller, "dm1")).status, 403);
+    assert.equal(repos.message.save.mock.callCount(), 0);
+  });
+
+  it("refuses a message with words a church chat never needs, even with letters swapped", async () => {
+    for (const content of ["you are a b1tch", "SHIT happens"]) {
+      const { controller, repos } = makeController({ conversation: groupConv, groupIds: ["g1"] });
+      const result = (await controller.save({ body: [{ conversationId: "grp1", content }] } as express.Request<{}, {}, Message[]>, emptyRes)) as JsonResult;
+      assert.equal(result.status, 400);
+      assert.equal(repos.message.save.mock.callCount(), 0);
+    }
+  });
+
+  it("lets ordinary words through, including ones that contain a blocked word", async () => {
+    const { controller, repos } = makeController({ conversation: groupConv, groupIds: ["g1"] });
+    await controller.save({ body: [{ conversationId: "grp1", content: "Class assignment: Scunthorpe, Dickens and a shiitake recipe" }] } as express.Request<{}, {}, Message[]>, emptyRes);
+    assert.equal(repos.message.save.mock.callCount(), 1);
   });
 });

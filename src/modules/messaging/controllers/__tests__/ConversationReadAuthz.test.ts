@@ -6,6 +6,9 @@ import type { AuthenticatedUser } from "@churchapps/apihelper";
 import type { Connection, Conversation, Message, MessageReaction, PrivateMessage } from "../../models/index.js";
 import { assertCalledWith, assertCalledWithMatching } from "../../../../__tests__/assertHelpers.js";
 
+// Flock & Fund: nobody in these tests has blocked anyone.
+const noBlocks = { loadBlockedIds: async () => new Set<string>(), eitherBlocked: async () => false };
+
 // The raw event and task rows the content and doing gateways hand back, as far as the notes gates read them.
 interface EventRow { id: string; groupId?: string; notesViewRole?: string; notesPostRole?: string }
 interface TaskRow { id: string; assignedToType?: string; assignedToId?: string }
@@ -115,7 +118,7 @@ function attach<C extends ConversationController | MessageController | Connectio
   controller.actionWrapperAnon = (_req, _res, action) => action();
   controller.authUser = () => principal;
   // repos is a partial mock and json() is swapped for a plain stub, so neither matches the real type.
-  Object.assign(controller, { repos: r, json: (obj: unknown, status: number): JsonStub => ({ obj, status }) });
+  Object.assign(controller, { repos: { personBlock: noBlocks, ...r }, json: (obj: unknown, status: number): JsonStub => ({ obj, status }) });
   return controller;
 }
 
@@ -405,4 +408,26 @@ describe("workflowCard notes are readable only by people who can open the card",
       }
     });
   }
+});
+
+// Flock & Fund: Report and Block (App Review guideline 1.2).
+describe("messages from people I blocked", () => {
+  const blocking = { loadBlockedIds: async () => new Set(["pBad"]), eitherBlocked: async () => false };
+  const messages = [{ id: "m1", personId: "pGood" }, { id: "m2", personId: "pBad" }, { id: "m3" }] as Message[];
+
+  it("are left out of a conversation I load", async () => {
+    const r = repos({ byId: groupConv, messages });
+    const c = attach(new MessageController(), r, MEMBER);
+    Object.assign((c as unknown as { repos: object }).repos, { personBlock: blocking });
+    const result = (await c.loadByConversation("grp1", req(), res)) as Message[];
+    assert.deepEqual(result.map((m) => m.id), ["m1", "m3"]);
+  });
+
+  it("are left out of a group's chat pages", async () => {
+    const r = repos({ forContent: [groupConv], byId: groupConv, messages });
+    const c = attach(new ConversationController(), r, MEMBER);
+    Object.assign((c as unknown as { repos: object }).repos, { personBlock: blocking });
+    const result = (await c.forContent("group", "g1", req({ query: {} }), res)) as Conversation[];
+    assert.deepEqual(result[0].messages.map((m) => m.id), ["m1", "m3"]);
+  });
 });

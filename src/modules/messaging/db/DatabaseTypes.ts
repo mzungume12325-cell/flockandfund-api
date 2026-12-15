@@ -1,4 +1,4 @@
-import type { BlockedIp, Connection, Conversation, DeliveryLog, Device, DeviceContent, EmailTemplate, Message, MessageReaction, Notification, NotificationPreference, NotificationPreferenceOverride, NotificationEntityMute, ReminderDefinition, ReminderOccurrence, ReminderSentLog, ScheduledNotification, PrivateMessage, SentText, TextingProvider, TextingNumber } from "../models/index.js";
+import type { BlockedIp, Connection, Conversation, DeliveryLog, Device, DeviceContent, EmailTemplate, Message, MessageReaction, Notification, NotificationPreference, NotificationPreferenceOverride, NotificationEntityMute, ReminderDefinition, ReminderOccurrence, ReminderSentLog, ScheduledNotification, PrivateMessage, SentText, TextingProvider, TextingNumber, MessageReport, PersonBlock } from "../models/index.js";
 
 export interface MessagingDatabase {
   blockedIps: BlockedIp;
@@ -22,4 +22,6 @@ export interface MessagingDatabase {
   sentTexts: SentText;
   textingProviders: TextingProvider;
   textingNumbers: TextingNumber;
+  messageReports: MessageReport;
+  personBlocks: PersonBlock;
 }

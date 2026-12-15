@@ -5,6 +5,9 @@ import type express from "express";
 import type { Conversation, Message, PrivateMessage } from "../../models/index.js";
 import { assertCalledWith, assertCalledWithMatching } from "../../../../__tests__/assertHelpers.js";
 
+// Flock & Fund: nobody in these tests has blocked anyone.
+const noBlocks = { loadBlockedIds: async () => new Set<string>(), eitherBlocked: async () => false };
+
 // Infrastructure only is stubbed; the controller under test is the real one.
 mock.module("../../../../shared/infrastructure/index.js", { exports: { BaseController: class { constructor(_module?: string) {} } } });
 mock.module("../../repositories/index.js", { exports: { Repos: class {} } });
@@ -71,7 +74,7 @@ function build(opts: BuildOpts = {}) {
   };
   const controller = new PrivateMessageController();
   Object.assign(controller, {
-    repos,
+    repos: { personBlock: noBlocks, ...repos },
     actionWrapper: (_req: express.Request, _res: express.Response, action: (a: typeof AU) => unknown) => action(opts.au ?? AU),
     json: (obj: unknown, status: number) => ({ obj, status })
   });
@@ -211,5 +214,26 @@ describe("PrivateMessageController.save", () => {
     const result = await controller.save({ body: [{ toPersonId: "pOther", conversationId: "cvNew" }] } as SaveReq, res);
     assert.equal(Array.isArray(result), true);
     assert.ok(repos.privateMessage.save.mock.callCount() > 0);
+  });
+});
+
+// Flock & Fund: Report and Block (App Review guideline 1.2).
+describe("PrivateMessageController and blocks", () => {
+  const withBlocks = (controller: InstanceType<typeof PrivateMessageController>, blocked: string[], either: boolean) =>
+    Object.assign((controller as unknown as { repos: Record<string, unknown> }).repos, { personBlock: { loadBlockedIds: async () => new Set(blocked), eitherBlocked: async () => either } });
+
+  it("refuses to start a conversation across a block", async () => {
+    const { controller, repos } = build();
+    withBlocks(controller, [], true);
+    const result = (await controller.save({ body: [{ toPersonId: "pOther", conversationId: "cvNew" }] } as SaveReq, res)) as { status?: number };
+    assert.equal(result.status, 403);
+    assert.equal(repos.privateMessage.save.mock.callCount(), 0);
+  });
+
+  it("hides conversations with people I blocked from my list", async () => {
+    const { controller } = build({ byPerson: [pmRow(), pmRow({ id: "pm2", fromPersonId: "pMe", toPersonId: "pFriend" })] });
+    withBlocks(controller, ["pOther"], false);
+    const result = (await controller.getAll(getReq, res)) as PrivateMessage[];
+    assert.deepEqual(result.map((r) => r.id), ["pm2"]);
   });
 });

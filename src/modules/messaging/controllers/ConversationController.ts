@@ -52,7 +52,9 @@ interface NoteTaskSource {
 
 @controller("/messaging/conversations")
 export class ConversationController extends MessagingBaseController {
-  private async appendMessages(conversations: Conversation[], churchId: string) {
+  private async appendMessages(conversations: Conversation[], churchId: string, personId?: string) {
+    // Flock & Fund: a blocked person's post never shows as a group's first or latest post (guideline 1.2).
+    const blocked = await this.repos.personBlock.loadBlockedIds(churchId, personId);
     if (conversations?.length > 0) {
       const postIds: string[] = [];
       conversations.forEach((c: Conversation) => {
@@ -66,11 +68,11 @@ export class ConversationController extends MessagingBaseController {
         conversations.forEach((c: Conversation) => {
           if (c && c.firstPostId) {
             const message = ArrayHelper.getOne(posts, "id", c.firstPostId);
-            if (message) c.messages.push(message);
+            if (message && !blocked.has(message.personId)) c.messages.push(message);
           }
           if (c && c.lastPostId && c.lastPostId !== c.firstPostId) {
             const message = ArrayHelper.getOne(posts, "id", c.lastPostId);
-            if (message) c.messages.push(message);
+            if (message && !blocked.has(message.personId)) c.messages.push(message);
           }
         });
       }
@@ -92,7 +94,7 @@ export class ConversationController extends MessagingBaseController {
         const readable: Conversation[] = [];
         for (const c of result) if (await this.canReadConversation(au, c)) readable.push(c);
         result = readable;
-        await this.appendMessages(result, au.churchId);
+        await this.appendMessages(result, au.churchId, au.personId);
       }
       return result || [];
     });
@@ -227,8 +229,10 @@ export class ConversationController extends MessagingBaseController {
         pageNumber,
         pageSize
       );
+      // Flock & Fund: messages from people the caller blocked are left out (guideline 1.2).
+      const blocked = await this.repos.personBlock.loadBlockedIds(churchId, au.personId);
       for (const conversation of conversations) {
-        conversation.messages = messagesByConversation.get(conversation.id) || [];
+        conversation.messages = (messagesByConversation.get(conversation.id) || []).filter((m) => !m.personId || !blocked.has(m.personId));
       }
 
       for (let i = conversations.length - 1; i >= 0; i--) {
@@ -365,7 +369,7 @@ export class ConversationController extends MessagingBaseController {
     return this.actionWrapper(req, res, async (au) => {
       if (!(await this.canReadContent(au, "group", groupId))) return this.json([], 401);
       const result = await this.withoutHiddenNotes(au, await this.repos.conversation.loadPosts(au.churchId, [groupId]));
-      await this.appendMessages(result, au.churchId);
+      await this.appendMessages(result, au.churchId, au.personId);
       return result;
     });
   }
@@ -374,7 +378,7 @@ export class ConversationController extends MessagingBaseController {
   public async getPosts(req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {
       const result = await this.withoutHiddenNotes(au, await this.repos.conversation.loadPosts(au.churchId, au.groupIds || []));
-      await this.appendMessages(result, au.churchId);
+      await this.appendMessages(result, au.churchId, au.personId);
       return result;
     });
   }

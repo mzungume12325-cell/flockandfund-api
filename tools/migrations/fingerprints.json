@@ -2330,6 +2330,21 @@
     }
    ],
    "schemaChanges": 1
+  },
+  "2026-12-15_message_reports_and_blocks": {
+   "checks": [
+    {
+     "kind": "table",
+     "table": "messageReports",
+     "present": true
+    },
+    {
+     "kind": "table",
+     "table": "personBlocks",
+     "present": true
+    }
+   ],
+   "schemaChanges": 6
   }
  },
  "doing": {
