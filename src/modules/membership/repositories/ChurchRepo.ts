@@ -73,11 +73,19 @@ export class ChurchRepo {
     return getDb().selectFrom("churches").selectAll().where("archivedDate", "is", null).orderBy("name").execute();
   }
 
+  // Flock & Fund: the app's search box says "Church name, city, or zip", so match all three
+  // (plus "Sparta, IL" / "Sparta IL" and the church's web address), not just the name.
   public async search(name: string, includeArchived: boolean) {
+    const term = name.trim();
+    const zip = /^\d{5}(-\d{4})?$/.test(term) ? term.slice(0, 5) : "";
+    const cityState = /^(.+?)[,\s]+([A-Za-z]{2})$/.exec(term);
     let query = getDb().selectFrom("churches").selectAll()
       .where((eb) => eb.or([
-        eb("name", "like", "%" + name.trim().replace(/\s+/g, "%") + "%"),
-        eb("id", "=", name.trim())
+        eb("name", "like", "%" + term.replace(/\s+/g, "%") + "%"),
+        eb("id", "=", term),
+        ...(term ? [eb("city", "like", term + "%"), eb("subDomain", "=", term.toLowerCase())] : []),
+        ...(zip ? [eb("zip", "like", zip + "%")] : []),
+        ...(cityState ? [eb.and([eb("city", "like", cityState[1].trim() + "%"), eb("state", "=", cityState[2].toUpperCase())])] : [])
       ]));
     if (!includeArchived) query = query.where("archivedDate", "is", null);
     query = query.orderBy("name");

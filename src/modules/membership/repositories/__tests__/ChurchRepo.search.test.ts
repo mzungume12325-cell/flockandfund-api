@@ -22,8 +22,8 @@ describe("ChurchRepo.search", () => {
   before(async () => {
     await cleanup();
     await dbs.membership.insertInto("churches" as never).values([
-      { id: "tstcsrch1", name: "Tstcsrch First Baptist Church", subDomain: "tstcsrchfirst" },
-      { id: "tstcsrch2", name: "Tstcsrch Grace Fellowship", subDomain: "tstcsrchgrace" }
+      { id: "tstcsrch1", name: "Tstcsrch First Baptist Church", subDomain: "tstcsrchfirst", city: "Tstcsrchville", state: "IL", zip: "99871" },
+      { id: "tstcsrch2", name: "Tstcsrch Grace Fellowship", subDomain: "tstcsrchgrace", city: "Tstcsrchton", state: "MO", zip: "99872-1234" }
     ] as never).execute();
   });
 
@@ -40,6 +40,23 @@ describe("ChurchRepo.search", () => {
 
   it("still finds a church by name, with spaces between any words", async () => {
     assert.deepEqual(ids(await new ChurchRepo().search("Tstcsrch First Church", true)), ["tstcsrch1"]);
+  });
+
+  it("finds a church by its zip code, with or without the extra four digits", async () => {
+    assert.deepEqual(ids(await new ChurchRepo().search("99871", true)), ["tstcsrch1"]);
+    assert.deepEqual(ids(await new ChurchRepo().search("99872", true)), ["tstcsrch2"]);
+    assert.deepEqual(ids(await new ChurchRepo().search("99872-1234", true)), ["tstcsrch2"]);
+  });
+
+  it("finds a church by its city, alone or with the state", async () => {
+    assert.deepEqual(ids(await new ChurchRepo().search("tstcsrchville", true)), ["tstcsrch1"]);
+    assert.deepEqual(ids(await new ChurchRepo().search("Tstcsrchton, MO", true)), ["tstcsrch2"]);
+    assert.deepEqual(ids(await new ChurchRepo().search("Tstcsrchton mo", true)), ["tstcsrch2"]);
+    assert.deepEqual(ids(await new ChurchRepo().search("Tstcsrchton, IL", true)), []);
+  });
+
+  it("finds a church by its web address name", async () => {
+    assert.deepEqual(ids(await new ChurchRepo().search("TSTCSRCHGRACE", true)), ["tstcsrch2"]);
   });
 });
 
