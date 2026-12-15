@@ -3,6 +3,7 @@ import { MergeFieldHelper } from "../../modules/messaging/helpers/MergeFieldHelp
 import { PreferenceGateHelper } from "../../modules/messaging/helpers/PreferenceGateHelper.js";
 import { NotificationHelper } from "../../modules/messaging/helpers/NotificationHelper.js";
 import { ChurchTextSender } from "../../modules/messaging/helpers/ChurchTextSender.js";
+import { SmsConsentHelper } from "../../modules/messaging/helpers/SmsConsentHelper.js";
 import { ChurchEmailLimiter } from "../helpers/ChurchEmailLimiter.js";
 import type { LoadedTextingConfig } from "../../modules/messaging/helpers/TextingConfigHelper.js";
 import type { Repos as MessagingRepos } from "../../modules/messaging/repositories/index.js";
@@ -239,6 +240,13 @@ class MessagingModuleGatewayDb implements MessagingModuleGateway {
   public async sendPersonText(churchId: string, personId: string, recipient: TextRecipient, template: string, churchName: string, extras?: Record<string, string>): Promise<{ ok: boolean; reason?: string }> {
     const phoneNumber = recipient.phoneNumber;
     const message = MergeFieldHelper.resolve(template, recipient, { name: churchName }, extras).slice(0, 1600);
+    // Flock & Fund: reminders, serving and workflow texts only go to people who agreed to get texts and did not reply STOP.
+    // Dynamic import keeps the membership module out of this module's eager load graph.
+    const { getMembershipModuleGateway } = await import("./MembershipModuleGateway.js");
+    const person = personId ? await getMembershipModuleGateway().loadPerson(churchId, personId) : null;
+    if (!person) return { ok: false, reason: "no_consent" };
+    if (SmsConsentHelper.optedOut(person)) return { ok: false, reason: "opted_out" };
+    if (!SmsConsentHelper.agreed(person)) return { ok: false, reason: "no_consent" };
     const repos = await this.repos();
     const config = await this.getTextingConfig(repos, churchId);
     if (!config) return { ok: false, reason: "no_provider" };

@@ -41,7 +41,7 @@ export interface MembershipModuleGateway {
   searchPersonByEmail(churchId: string, email: string): Promise<{ id: string; householdId: string; email: string }[]>;
   loadPerson(churchId: string, personId: string): Promise<{
     id: string; householdId: string; email: string; firstName?: string; lastName?: string; displayName?: string; mobilePhone?: string;
-    optedOut?: boolean | number; smsOptedOut?: boolean | number; disablePrivateMessages?: boolean | number; donorNumber?: string;
+    optedOut?: boolean | number; smsOptedOut?: boolean | number; smsConsentDate?: Date | string | null; disablePrivateMessages?: boolean | number; donorNumber?: string;
     membershipStatus?: string; gender?: string; maritalStatus?: string; birthDate?: Date; householdRole?: string;
   } | null>;
   getOrCreateGuestPerson(churchId: string, guestInfo: GuestInfo): Promise<{ personId: string; householdId: string; email: string }>;

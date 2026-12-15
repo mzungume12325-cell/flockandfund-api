@@ -31,7 +31,7 @@ function makeController() {
   };
   getRepos.mock.mockImplementation(async () => ({
     church: { load: mock.fn(async () => ({ id: "c1", name: "Grace Community", subDomain: "grace" })) },
-    person: { loadByIds: mock.fn(async () => [{ id: "p1", firstName: "Donald", lastName: "Clark", displayName: "Donald Clark", mobilePhone: "+15550001" }]) }
+    person: { loadByIds: mock.fn(async () => [{ id: "p1", firstName: "Donald", lastName: "Clark", displayName: "Donald Clark", mobilePhone: "+15550001", smsConsentDate: new Date("2026-12-01") }]) }
   }));
   const controller = new TextingController();
   const au = { churchId: "c1", personId: "sender", jwt: "jwt", checkAccess: () => true };
@@ -47,7 +47,7 @@ const assertCalledWithAnythingThen = (fn: Parameters<typeof callArgs>[0], ...res
   assert.ok(callArgs(fn).some((args) => args.length === rest.length + 1 && args[0] !== null && args[0] !== undefined && isDeepStrictEqual(args.slice(1), rest)), `expected a call with (anything, ${JSON.stringify(rest).slice(1, -1)})`);
 
 function groupMember(personId: string, first: string, last: string, phone: string) {
-  return { personId, person: { name: { first, last, display: first + " " + last }, contactInfo: { mobilePhone: phone } } };
+  return { personId, person: { name: { first, last, display: first + " " + last }, contactInfo: { mobilePhone: phone }, smsConsentDate: new Date("2026-12-01") } };
 }
 
 beforeEach(() => {

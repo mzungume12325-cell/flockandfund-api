@@ -11,6 +11,8 @@ export interface ForeignPersonRow {
   mobilePhone?: string;
   optedOut?: boolean | number;
   smsOptedOut?: boolean | number;
+  smsConsentDate?: Date | string | null;
+  smsConsentSource?: string | null;
   donorNumber?: string;
 }
 
@@ -49,6 +51,7 @@ export interface MembershipRepos {
     loadByIdsOnly(ids: string[]): Promise<ForeignPersonRow[]>;
     loadIdsByMobileDigits(churchId: string, digits: string): Promise<string[]>;
     updateSmsOptedOut(churchId: string, personId: string, smsOptedOut: boolean): Promise<unknown>;
+    updateSmsConsent(churchId: string, personId: string, consentDate: Date | null, source: string | null): Promise<unknown>;
   };
   church: {
     load(churchId: string, id: string): Promise<ForeignChurchRow | null | undefined>;

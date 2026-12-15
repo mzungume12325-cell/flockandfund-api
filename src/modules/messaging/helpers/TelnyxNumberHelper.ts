@@ -111,7 +111,7 @@ export class TelnyxNumberHelper {
       useCase: "Religious Services",
       useCaseSummary: `${details.legalName} texts its own members and regular attenders about service times, events, volunteer schedules and prayer requests. No marketing to the public.`,
       productionMessageContent: `${details.legalName}: Sunday service is at 10:00 this week, with lunch afterwards. Reply STOP to stop getting texts.`,
-      optInWorkflow: "A person gives the church their mobile number and ticks a box agreeing to get texts from the church, on the church's sign-up form or in their own profile in the church app. Nobody is texted without that. Every person can reply STOP at any time and is taken off at once.",
+      optInWorkflow: "People join in one of three ways: they tick a box in their own profile in the church app, next to the full terms (who texts, what about, up to 8 texts a month, message and data rates may apply, reply HELP for help and STOP to stop); they text START to the church's number; or they tell church staff yes in person or on a signed card, which staff record on the person's record. The church's texting page (linked) shows these terms. Nobody is texted without one of these, and the software refuses to send otherwise. Anyone can reply STOP at any time and is taken off at once.",
       optInWorkflowImageURLs: [{ url: optInUrl || details.website }],
       additionalInformation: "Sent through Flock & Fund, church management software, on the church's behalf. The church is the sender.",
       isvReseller: "Flock & Fund",

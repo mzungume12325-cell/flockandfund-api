@@ -969,6 +969,23 @@
     }
    ],
    "schemaChanges": 1
+  },
+  "2026-12-15_person_sms_consent": {
+   "checks": [
+    {
+     "kind": "column",
+     "table": "people",
+     "column": "smsConsentDate",
+     "present": true
+    },
+    {
+     "kind": "column",
+     "table": "people",
+     "column": "smsConsentSource",
+     "present": true
+    }
+   ],
+   "schemaChanges": 2
   }
  },
  "attendance": {

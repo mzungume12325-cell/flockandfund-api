@@ -27,9 +27,9 @@ const sendReq = (body: SendBody) => ({ body }) as express.Request<{}, {}, SendBo
 const previewReq = (body: { personIds?: string[] }) => ({ body }) as express.Request<{}, {}, { personIds?: string[] }>;
 
 const people = [
-  { id: "p1", firstName: "Donald", lastName: "Clark", displayName: "Donald Clark", mobilePhone: "+15550001" },
-  { id: "p2", firstName: "Carol", lastName: "Clark", displayName: "Carol Clark", mobilePhone: "+1 555-0001" },
-  { id: "p3", firstName: "Ann", lastName: "Lee", displayName: "Ann Lee", mobilePhone: "+15550003", smsOptedOut: 1 },
+  { id: "p1", firstName: "Donald", lastName: "Clark", displayName: "Donald Clark", mobilePhone: "+15550001", smsConsentDate: new Date("2026-12-01") },
+  { id: "p2", firstName: "Carol", lastName: "Clark", displayName: "Carol Clark", mobilePhone: "+1 555-0001", smsConsentDate: new Date("2026-12-01") },
+  { id: "p3", firstName: "Ann", lastName: "Lee", displayName: "Ann Lee", mobilePhone: "+15550003", smsOptedOut: 1, smsConsentDate: new Date("2026-12-01") },
   { id: "p4", firstName: "Bob", lastName: "Ray", displayName: "Bob Ray", mobilePhone: "" }
 ];
 
@@ -56,7 +56,7 @@ describe("TextingController people sends", () => {
   it("previews the selected people without calling the group endpoint", async () => {
     const { controller } = makeController();
     const result = await controller.previewPeople(previewReq({ personIds: ["p1", "p2", "p3", "p4"] }), res);
-    assert.deepEqual(result, { totalMembers: 4, eligibleCount: 1, optedOutCount: 1, noPhoneCount: 1 });
+    assert.deepEqual(result, { totalMembers: 4, eligibleCount: 1, optedOutCount: 1, notAgreedCount: 0, noPhoneCount: 1 });
     assert.equal(axios.get.mock.callCount(), 0);
   });
 
@@ -66,9 +66,26 @@ describe("TextingController people sends", () => {
     const result = await controller.sendToGroup(sendReq({ personIds: ["p1", "p2", "p3", "p4", "p1"], message: "Practice is at 7" }), res);
     assertCalledWith(loadByIds, "c1", ["p1", "p2", "p3", "p4"]);
     assert.deepEqual(provider.sendBulk.mock.calls[0].arguments[1], ["+15550001"]);
-    assert.deepEqual(result, { totalMembers: 4, recipientCount: 1, successCount: 1, failCount: 0, optedOutCount: 1, noPhoneCount: 1 });
+    assert.deepEqual(result, { totalMembers: 4, recipientCount: 1, successCount: 1, failCount: 0, optedOutCount: 1, notAgreedCount: 0, noPhoneCount: 1 });
     assert.equal(repos.sentText.save.mock.calls[0].arguments[0].groupId, undefined);
     assert.deepEqual(repos.deliveryLog.save.mock.calls.map((c) => c.arguments[0].personId), ["p1", "p3"]);
+  });
+
+  it("skips people who have not agreed to get texts, and says so when nobody has", async () => {
+    const { controller, repos } = makeController();
+    provider.sendBulk.mock.mockImplementation(async () => [{ success: true }]);
+    const pending = { id: "p5", firstName: "Eve", lastName: "Ng", displayName: "Eve Ng", mobilePhone: "+15550005" };
+    people.push(pending);
+    try {
+      const preview = await controller.previewPeople(previewReq({ personIds: ["p1", "p5"] }), res);
+      assert.deepEqual(preview, { totalMembers: 5, eligibleCount: 1, optedOutCount: 1, notAgreedCount: 1, noPhoneCount: 1 });
+      const sent = await controller.sendToGroup(sendReq({ personIds: ["p1", "p5"], message: "Hi" }), res) as { notAgreedCount: number };
+      assert.deepEqual(provider.sendBulk.mock.calls[0].arguments[1], ["+15550001"]);
+      assert.equal(sent.notAgreedCount, 1);
+      const log = repos.deliveryLog.save.mock.calls.map((c) => c.arguments[0]).find((l) => l.personId === "p5");
+      assert.equal(log?.success, false);
+      assert.equal(log?.errorMessage, "Has not agreed to get texts");
+    } finally { people.pop(); }
   });
 
   it("requires a group or people", async () => {

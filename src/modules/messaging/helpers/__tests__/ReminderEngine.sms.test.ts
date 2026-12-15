@@ -19,10 +19,10 @@ const asRepos = (mocks: RepoMocks) => mocks as Repos;
 let createNotificationsMock = mock.fn<typeof NotificationHelper.createNotifications>();
 let sendPersonTextMock = mock.fn<MessagingModuleGateway["sendPersonText"]>();
 const people: Record<string, ForeignPersonRow> = {
-  P1: { id: "P1", firstName: "Donald", lastName: "Clark", mobilePhone: "555-0101", smsOptedOut: false },
-  P2: { id: "P2", firstName: "Carol", lastName: "Clark", mobilePhone: "555-0102", smsOptedOut: true },
+  P1: { id: "P1", firstName: "Donald", lastName: "Clark", mobilePhone: "555-0101", smsOptedOut: false, smsConsentDate: new Date("2026-12-01") },
+  P2: { id: "P2", firstName: "Carol", lastName: "Clark", mobilePhone: "555-0102", smsOptedOut: true, smsConsentDate: new Date("2026-12-01") },
   P3: { id: "P3", firstName: "Sam", lastName: "Smith", mobilePhone: "", smsOptedOut: false },
-  P4: { id: "P4", firstName: "Pat", lastName: "Jones", mobilePhone: "555-0104", smsOptedOut: false }
+  P4: { id: "P4", firstName: "Pat", lastName: "Jones", mobilePhone: "555-0104", smsOptedOut: false, smsConsentDate: new Date("2026-12-01") }
 };
 mock.module("../NotificationHelper.js", { exports: { NotificationHelper: { createNotifications: (...a: Parameters<typeof NotificationHelper.createNotifications>) => createNotificationsMock(...a) } } });
 mock.module("../../../../shared/modules/MembershipModuleGateway.js", {

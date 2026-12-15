@@ -12,6 +12,7 @@ import { MergeFieldHelper } from "../helpers/MergeFieldHelper.js";
 import { SmsOptOutHelper } from "../helpers/SmsOptOutHelper.js";
 import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
 import { ChurchTextSender } from "../helpers/ChurchTextSender.js";
+import { SmsConsentHelper, SMS_MONTHLY_MAX } from "../helpers/SmsConsentHelper.js";
 import { RepoManager } from "../../../shared/infrastructure/RepoManager.js";
 import type { MembershipRepos } from "../helpers/ForeignRepos.js";
 
@@ -22,6 +23,8 @@ interface GroupMemberDetail {
   lastName: string;
   mobilePhone: string;
   optedOut: boolean;
+  // Flock & Fund: agreed to get texts (see SmsConsentHelper). Without it nobody is texted.
+  agreed: boolean;
 }
 
 // One row of the membership API's /groupmembers response; only the fields read here.
@@ -31,12 +34,14 @@ interface GroupMemberApiRow {
     name?: { display?: string; first?: string; last?: string };
     contactInfo?: { mobilePhone?: string };
     smsOptedOut?: boolean | number;
+    smsConsentDate?: Date | string | null;
   };
 }
 
 interface CategorizedRecipients {
   eligible: GroupMemberDetail[];
   optedOut: GroupMemberDetail[];
+  notAgreed: GroupMemberDetail[];
   noPhone: GroupMemberDetail[];
 }
 
@@ -73,16 +78,129 @@ export class TextingController extends MessagingBaseController {
     });
   }
 
-  // Unauthenticated provider webhook; the HMAC token in the path ties it to one church. Replies other than STOP/START are acknowledged and ignored.
+  // Unauthenticated provider webhook; the HMAC token in the path ties it to one church. STOP opts out, START opts in (and counts
+  // as agreeing to texts), HELP gets the church's help reply. On toll-free numbers the carrier itself confirms STOP and START,
+  // so we only answer HELP. Anything else is acknowledged and ignored.
   @httpPost("/inbound/:churchId/:token")
   public async inbound(@requestParam("churchId") churchId: string, @requestParam("token") token: string, req: express.Request<{}, {}, unknown>, res: express.Response): Promise<unknown> {
     return this.actionWrapperAnon(req, res, async () => {
       if (!SmsOptOutHelper.verify(churchId, token)) return this.json({}, 401);
       const { from, text } = SmsOptOutHelper.parse(req.body);
       if (from && SmsOptOutHelper.isStart(text)) return { optedIn: await SmsOptOutHelper.optIn(churchId, from) };
+      if (from && SmsConsentHelper.isHelp(text)) return { helped: await this.sendHelp(churchId, from) };
       if (!from || !SmsOptOutHelper.isStop(text)) return { optedOut: 0 };
       return { optedOut: await SmsOptOutHelper.optOut(churchId, from) };
     });
+  }
+
+  // ---- Flock & Fund: texting consent (SmsConsentHelper). ----
+
+  /** What the church's public texting page shows (no sign-in): name, number to text START to, and how to get help. */
+  @httpGet("/program/:churchId")
+  public async program(@requestParam("churchId") churchId: string, req: express.Request, res: express.Response): Promise<unknown> {
+    return this.actionWrapperAnon(req, res, async () => {
+      const info = await this.programInfo(churchId);
+      if (!info) return this.json({}, 404);
+      return info;
+    });
+  }
+
+  /** The signed-in member's own texting agreement. */
+  @httpGet("/consent")
+  public async myConsent(req: express.Request, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.churchId || !au.personId) return this.json({}, 401);
+      return this.consentView(au.churchId, au.personId);
+    });
+  }
+
+  /** The member ticks or unticks "Text me". Ticking sends one confirming text when the church can text and the number is not blocked by an earlier STOP. */
+  @httpPost("/consent")
+  public async setMyConsent(req: express.Request<{}, {}, { agree?: boolean }>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.churchId || !au.personId) return this.json({}, 401);
+      const before = await this.loadPerson(au.churchId, au.personId);
+      if (!before) return this.json({ error: "Person not found" }, 404);
+      let confirmationSent = false;
+      if (req.body?.agree === true) {
+        if (!(before.mobilePhone || "").trim()) return this.json({ error: "Add a mobile number first" }, 400);
+        if (!SmsConsentHelper.agreed(before)) {
+          await SmsConsentHelper.record(au.churchId, au.personId, "member");
+          if (!SmsConsentHelper.optedOut(before) && (await ChurchTextSender.available(au.churchId))) {
+            const sent = await ChurchTextSender.send(au.churchId, before.mobilePhone.trim(), SmsConsentHelper.confirmText(await this.loadChurchName(au.churchId)));
+            confirmationSent = sent.success;
+          }
+        }
+      } else if (req.body?.agree === false) await SmsConsentHelper.clear(au.churchId, au.personId);
+      else return this.json({ error: "agree must be true or false" }, 400);
+      return { ...(await this.consentView(au.churchId, au.personId)), confirmationSent };
+    });
+  }
+
+  /** Staff: a person's texting agreement, for the Texts card on the person page. */
+  @httpGet("/consent/:personId")
+  public async personConsent(@requestParam("personId") personId: string, req: express.Request, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.checkAccess(Permissions.people.edit) && !au.checkAccess(Permissions.texting.send)) return this.json({}, 401);
+      const view = await this.consentView(au.churchId, personId);
+      return view || this.json({}, 404);
+    });
+  }
+
+  /** Staff record a yes given in person or on paper (agree: true), or remove an agreement (agree: false). Staff can never undo a STOP: only the person can, by texting START. */
+  @httpPost("/consent/:personId")
+  public async setPersonConsent(@requestParam("personId") personId: string, req: express.Request<{}, {}, { agree?: boolean }>, res: express.Response): Promise<unknown> {
+    return this.actionWrapper(req, res, async (au) => {
+      if (!au.checkAccess(Permissions.people.edit)) return this.json({}, 401);
+      const person = await this.loadPerson(au.churchId, personId);
+      if (!person) return this.json({}, 404);
+      if (req.body?.agree === true) {
+        if (SmsConsentHelper.optedOut(person)) return this.json({ error: "They replied STOP. Only they can turn texts back on, by texting START." }, 400);
+        if (!SmsConsentHelper.agreed(person)) await SmsConsentHelper.record(au.churchId, personId, "staff");
+      } else if (req.body?.agree === false) await SmsConsentHelper.clear(au.churchId, personId);
+      else return this.json({ error: "agree must be true or false" }, 400);
+      return this.consentView(au.churchId, personId);
+    });
+  }
+
+  private async loadPerson(churchId: string, personId: string) {
+    const membershipRepos = await RepoManager.getRepos<MembershipRepos>("membership");
+    return (await membershipRepos.person.loadByIds(churchId, [personId]))[0] || null;
+  }
+
+  private async consentView(churchId: string, personId: string) {
+    const person = await this.loadPerson(churchId, personId);
+    if (!person) return null;
+    const number = await this.repos.textingNumber.loadByChurchId(churchId);
+    return {
+      mobilePhone: (person.mobilePhone || "").trim(),
+      agreed: SmsConsentHelper.agreed(person),
+      agreedDate: person.smsConsentDate ? new Date(person.smsConsentDate) : null,
+      source: person.smsConsentSource || null,
+      optedOut: SmsConsentHelper.optedOut(person),
+      churchCanText: await ChurchTextSender.available(churchId),
+      churchNumber: number?.phoneNumber || null
+    };
+  }
+
+  /** Public facts about a church's texting, for its public page and the HELP reply. */
+  private async programInfo(churchId: string): Promise<{ churchName: string; subDomain: string; phoneNumber: string | null; helpContact: string; monthlyMax: number } | null> {
+    const membershipRepos = await RepoManager.getRepos<MembershipRepos>("membership");
+    const church = await membershipRepos.church.loadById(churchId);
+    if (!church) return null;
+    const number = await this.repos.textingNumber.loadByChurchId(churchId);
+    let helpContact = "";
+    if (number?.details) {
+      try { helpContact = (JSON.parse(EncryptionHelper.decrypt(number.details)) as { contactEmail?: string }).contactEmail || ""; } catch { helpContact = ""; }
+    }
+    return { churchName: church.name || "", subDomain: church.subDomain || "", phoneNumber: number?.phoneNumber || null, helpContact: helpContact || Environment.supportEmail || "", monthlyMax: SMS_MONTHLY_MAX };
+  }
+
+  private async sendHelp(churchId: string, to: string): Promise<boolean> {
+    const info = await this.programInfo(churchId);
+    if (!info) return false;
+    const sent = await ChurchTextSender.send(churchId, to, SmsConsentHelper.helpText(info.churchName, info.helpContact));
+    return sent.success;
   }
 
   @httpPost("/providers")
@@ -151,14 +269,16 @@ export class TextingController extends MessagingBaseController {
     return this.actionWrapper(req, res, async (au) => {
       if (!au.checkAccess(Permissions.texting.send)) return this.json({}, 401);
       const members = await this.getGroupMemberDetails(au.churchId, groupId, au.jwt);
-      const { eligible, optedOut, noPhone } = this.categorizeRecipients(members);
+      const { eligible, optedOut, notAgreed, noPhone } = this.categorizeRecipients(members);
       return {
         totalMembers: members.length,
         eligibleCount: eligible.length,
         optedOutCount: optedOut.length,
+        notAgreedCount: notAgreed.length,
         noPhoneCount: noPhone.length,
         eligible: eligible.map(m => ({ personId: m.personId, displayName: m.displayName })),
         optedOut: optedOut.map(m => ({ personId: m.personId, displayName: m.displayName })),
+        notAgreed: notAgreed.map(m => ({ personId: m.personId, displayName: m.displayName })),
         noPhone: noPhone.map(m => ({ personId: m.personId, displayName: m.displayName }))
       };
     });
@@ -170,8 +290,8 @@ export class TextingController extends MessagingBaseController {
       if (!au.checkAccess(Permissions.texting.send)) return this.json({}, 401);
       const personIds = req.body?.personIds || [];
       const members = personIds.length ? await this.getPersonDetails(au.churchId, personIds) : [];
-      const { eligible, optedOut, noPhone } = this.categorizeRecipients(members);
-      return { totalMembers: members.length, eligibleCount: eligible.length, optedOutCount: optedOut.length, noPhoneCount: noPhone.length };
+      const { eligible, optedOut, notAgreed, noPhone } = this.categorizeRecipients(members);
+      return { totalMembers: members.length, eligibleCount: eligible.length, optedOutCount: optedOut.length, notAgreedCount: notAgreed.length, noPhoneCount: noPhone.length };
     });
   }
 
@@ -186,9 +306,9 @@ export class TextingController extends MessagingBaseController {
       if (!config) return this.json({ error: "No texting provider configured" }, 400);
 
       const members = groupId ? await this.getGroupMemberDetails(au.churchId, groupId, au.jwt) : await this.getPersonDetails(au.churchId, personIds || []);
-      const { eligible, optedOut, noPhone } = this.categorizeRecipients(members);
+      const { eligible, optedOut, notAgreed, noPhone } = this.categorizeRecipients(members);
 
-      if (eligible.length === 0) return this.json({ error: "No eligible recipients" }, 400);
+      if (eligible.length === 0) return this.json({ error: notAgreed.length ? "Nobody in this group has agreed to get texts yet" : "No eligible recipients" }, 400);
 
       const provider = getProvider(config.providerName);
 
@@ -256,6 +376,10 @@ export class TextingController extends MessagingBaseController {
         deliveryPromises.push(this.repos.deliveryLog.save(log));
       });
 
+      notAgreed.forEach(m => {
+        deliveryPromises.push(this.repos.deliveryLog.save({ churchId: au.churchId, personId: m.personId, contentType: "sentText", contentId: savedSentText.id, deliveryMethod: "sms", deliveryAddress: m.mobilePhone, success: false, errorMessage: "Has not agreed to get texts" }));
+      });
+
       await Promise.allSettled(deliveryPromises);
 
       return {
@@ -264,6 +388,7 @@ export class TextingController extends MessagingBaseController {
         successCount,
         failCount,
         optedOutCount: optedOut.length,
+        notAgreedCount: notAgreed.length,
         noPhoneCount: noPhone.length
       };
     });
@@ -291,18 +416,20 @@ export class TextingController extends MessagingBaseController {
       const person = (await membershipRepos.person.loadByIds(au.churchId, [personId]))[0];
       if (!person) return this.json({ error: "Person not found" }, 404);
       const url = AppUrlHelper.b1AppUrl(church?.subDomain || "") + "/mobile/login?by=phone";
-      return this.textPerson(au, personId, ChurchTextSender.inviteText(person.firstName || "", church?.name || "", url));
+      // The invite is a one-off the staff member sends at the person's request, so it does not need texting consent.
+      return this.textPerson(au, personId, ChurchTextSender.inviteText(person.firstName || "", church?.name || "", url), undefined, false);
     });
   }
 
   /** Texts one person on the mobile number from their record. The number never comes from the request, so this can't text arbitrary phones or opted-out people. */
-  private async textPerson(au: { churchId: string; personId: string }, personId: string, message: string, personName?: string): Promise<unknown> {
+  private async textPerson(au: { churchId: string; personId: string }, personId: string, message: string, personName?: string, requireConsent = true): Promise<unknown> {
     const membershipRepos = await RepoManager.getRepos<MembershipRepos>("membership");
     const person = (await membershipRepos.person.loadByIds(au.churchId, [personId]))[0];
     if (!person) return this.json({ error: "Person not found" }, 404);
     const phoneNumber: string = (person.mobilePhone || "").trim();
     if (!phoneNumber) return this.json({ error: "Person has no mobile phone" }, 400);
     if (person.smsOptedOut === true || person.smsOptedOut === 1) return this.json({ error: "Person has opted out of text messages" }, 400);
+    if (requireConsent && !SmsConsentHelper.agreed(person)) return this.json({ error: "Person has not agreed to get texts" }, 400);
 
     const config = await this.getProviderConfig(au.churchId);
     if (!config) return this.json({ error: "No texting provider configured" }, 400);
@@ -397,7 +524,8 @@ export class TextingController extends MessagingBaseController {
         firstName: m.person?.name?.first || parts[0] || "",
         lastName: m.person?.name?.last || parts.slice(1).join(" ") || "",
         mobilePhone: m.person?.contactInfo?.mobilePhone || "",
-        optedOut: m.person?.smsOptedOut === true || m.person?.smsOptedOut === 1
+        optedOut: m.person?.smsOptedOut === true || m.person?.smsOptedOut === 1,
+        agreed: SmsConsentHelper.agreed(m.person)
       };
     });
   }
@@ -411,19 +539,22 @@ export class TextingController extends MessagingBaseController {
       firstName: p.firstName || "",
       lastName: p.lastName || "",
       mobilePhone: p.mobilePhone || "",
-      optedOut: p.smsOptedOut === true || p.smsOptedOut === 1
+      optedOut: p.smsOptedOut === true || p.smsOptedOut === 1,
+      agreed: SmsConsentHelper.agreed(p)
     }));
   }
 
   private categorizeRecipients(members: GroupMemberDetail[]): CategorizedRecipients {
     const eligible: GroupMemberDetail[] = [];
     const optedOut: GroupMemberDetail[] = [];
+    const notAgreed: GroupMemberDetail[] = [];
     const noPhone: GroupMemberDetail[] = [];
     const seen = new Set<string>();
 
     for (const m of members) {
       if (!m.mobilePhone || m.mobilePhone.trim() === "") noPhone.push(m);
       else if (m.optedOut) optedOut.push(m);
+      else if (!m.agreed) notAgreed.push(m);
       else {
         // Family members often share a number; text it once. Strip formatting and the US country code so variants match.
         const key = m.mobilePhone.replace(/\D/g, "").replace(/^1(\d{10})$/, "$1");
@@ -433,6 +564,6 @@ export class TextingController extends MessagingBaseController {
       }
     }
 
-    return { eligible, optedOut, noPhone };
+    return { eligible, optedOut, notAgreed, noPhone };
   }
 }

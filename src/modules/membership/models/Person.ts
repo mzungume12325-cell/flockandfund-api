@@ -25,6 +25,9 @@ export class Person {
   public conversationId?: string;
   public optedOut?: boolean;
   public smsOptedOut?: boolean;
+  // Flock & Fund: when and how the person agreed to get texts (member, staff, text). Texts only go to people who agreed.
+  public smsConsentDate?: Date;
+  public smsConsentSource?: string;
   // Admin-set: this person can neither start nor receive new private conversations (ChurchAppsSupport#1680).
   public disablePrivateMessages?: boolean;
   public allowDirectMessages?: boolean;

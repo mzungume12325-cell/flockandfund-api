@@ -8,6 +8,7 @@ import { Permissions } from "../../../shared/helpers/Permissions.js";
 import { RepoManager } from "../../../shared/infrastructure/RepoManager.js";
 import type { MembershipRepos } from "../helpers/ForeignRepos.js";
 import { SmsOptOutHelper } from "../helpers/SmsOptOutHelper.js";
+import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
 import { TelnyxNumberHelper, type TelnyxSettings, type TextingNumberDetails } from "../helpers/TelnyxNumberHelper.js";
 
 // Flock & Fund: "Get a texting number". The church fills in one short form and we do the rest on our own Telnyx
@@ -24,6 +25,16 @@ const busy = new Set<string>(); // churches with a request in flight in this pro
 export class TextingNumberController extends MessagingBaseController {
   private settings(): TelnyxSettings {
     return { apiKey: Environment.telnyxApiKey, apiUrl: Environment.telnyxApiUrl, dailySpendLimit: Environment.telnyxDailySpendLimit, optInUrl: Environment.telnyxOptInUrl };
+  }
+
+  // The carriers check how people agree to texts: by default point them at the church's own public texting page
+  // (B1App /texting, which explains the program and how to join and stop). TELNYX_OPT_IN_URL still wins when set.
+  private async settingsFor(churchId: string): Promise<TelnyxSettings> {
+    const base = this.settings();
+    if (base.optInUrl) return base;
+    const membership = await RepoManager.getRepos<MembershipRepos>("membership");
+    const church = await membership.church.loadById(churchId);
+    return church?.subDomain ? { ...base, optInUrl: AppUrlHelper.b1AppUrl(church.subDomain) + "/texting" } : base;
   }
 
   private save = (row: TextingNumber) => this.repos.textingNumber.update(row);
@@ -110,7 +121,7 @@ export class TextingNumberController extends MessagingBaseController {
         row.details = EncryptionHelper.encrypt(JSON.stringify(details));
         await this.save(row);
         try {
-          row = await TelnyxNumberHelper.request(this.settings(), row, details, SmsOptOutHelper.inboundUrl(au.churchId), this.save);
+          row = await TelnyxNumberHelper.request(await this.settingsFor(au.churchId), row, details, SmsOptOutHelper.inboundUrl(au.churchId), this.save);
         } catch (e) {
           console.error("Telnyx number request failed:", TelnyxNumberHelper.errorText(e));
           return this.json({ error: "We couldn't finish asking for your number. Nothing is lost: please try again in a few minutes." }, 502);

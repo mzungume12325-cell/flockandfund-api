@@ -76,13 +76,18 @@ export class SmsOptOutHelper {
     return personIds.length;
   }
 
-  // START lifts the text opt-out only; text reminders stay off until staff turn them back on.
+  // START lifts the text opt-out and, being a text the person sent themselves, counts as agreeing to texts
+  // (Flock & Fund consent rule, SmsConsentHelper). Text reminders stay off until the person turns them back on.
   static async optIn(churchId: string, phone: string): Promise<number> {
     const digits = (phone || "").replace(/\D/g, "");
     if (digits.length < 7) return 0;
     const membership = await RepoManager.getRepos<MembershipRepos>("membership");
     const personIds: string[] = await membership.person.loadIdsByMobileDigits(churchId, digits);
-    for (const personId of personIds) await membership.person.updateSmsOptedOut(churchId, personId, false);
+    const now = new Date();
+    for (const personId of personIds) {
+      await membership.person.updateSmsOptedOut(churchId, personId, false);
+      await membership.person.updateSmsConsent(churchId, personId, now, "text");
+    }
     return personIds.length;
   }
 }

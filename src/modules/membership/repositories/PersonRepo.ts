@@ -201,6 +201,11 @@ export class PersonRepo {
     await getDb().updateTable("people").set({ optedOut }).where("id", "=", personId).where("churchId", "=", churchId).execute();
   }
 
+  // Flock & Fund: record (date and source) or clear (null) a person's agreement to get texts.
+  public async updateSmsConsent(churchId: string, personId: string, consentDate: Date | null, source: string | null) {
+    await getDb().updateTable("people").set({ smsConsentDate: consentDate, smsConsentSource: source }).where("id", "=", personId).where("churchId", "=", churchId).execute();
+  }
+
   public async updateSmsOptedOut(churchId: string, personId: string, smsOptedOut: boolean) {
     await getDb().updateTable("people").set({ smsOptedOut }).where("id", "=", personId).where("churchId", "=", churchId).execute();
   }
@@ -567,6 +572,8 @@ export class PersonRepo {
       importKey: row.importKey,
       optedOut: row.optedOut,
       smsOptedOut: row.smsOptedOut,
+      smsConsentDate: row.smsConsentDate ? new Date(row.smsConsentDate) : undefined,
+      smsConsentSource: row.smsConsentSource || undefined,
       disablePrivateMessages: row.disablePrivateMessages,
       conversationId: row.conversationId
     };

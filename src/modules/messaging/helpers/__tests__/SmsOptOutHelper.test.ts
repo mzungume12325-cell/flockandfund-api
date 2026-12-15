@@ -5,6 +5,7 @@ import type { NotificationPreference } from "../../models/index.js";
 
 const loadIdsByMobileDigits = mock.fn<(c: string, d: string) => Promise<string[]>>();
 const updateSmsOptedOut = mock.fn<(c: string, p: string, v: boolean) => Promise<unknown>>();
+const updateSmsConsent = mock.fn<(c: string, p: string, d: Date | null, s: string | null) => Promise<unknown>>();
 const loadByPersonId = mock.fn<(c: string, p: string) => Promise<NotificationPreference | undefined>>();
 const savePref = mock.fn<(p: NotificationPreference) => Promise<NotificationPreference>>();
 mock.module("../../../../shared/helpers/Environment.js", { exports: { Environment: { jwtSecret: "test-secret", messagingApi: "https://api.test/messaging" } } });
@@ -12,7 +13,7 @@ mock.module("../../../../shared/infrastructure/RepoManager.js", {
   exports: {
     RepoManager: {
       getRepos: async (name: string) => name === "membership"
-        ? { person: { loadIdsByMobileDigits, updateSmsOptedOut } }
+        ? { person: { loadIdsByMobileDigits, updateSmsOptedOut, updateSmsConsent } }
         : { notificationPreference: { loadByPersonId, save: savePref } }
     }
   }
@@ -21,7 +22,7 @@ mock.module("../../../../shared/infrastructure/RepoManager.js", {
 const { SmsOptOutHelper } = await import("../SmsOptOutHelper.js");
 
 describe("SmsOptOutHelper", () => {
-  beforeEach(() => { updateSmsOptedOut.mock.resetCalls(); savePref.mock.resetCalls(); });
+  beforeEach(() => { updateSmsOptedOut.mock.resetCalls(); updateSmsConsent.mock.resetCalls(); savePref.mock.resetCalls(); });
 
   it("signs the inbound URL per church and rejects other tokens", () => {
     const url = SmsOptOutHelper.inboundUrl("CH1");
@@ -69,5 +70,14 @@ describe("SmsOptOutHelper", () => {
     assert.equal(await SmsOptOutHelper.optIn("CH1", "555-010-1000"), 1);
     assert.deepEqual(callArgs(updateSmsOptedOut), [["CH1", "P1", false]]);
     assert.equal(savePref.mock.callCount(), 0);
+  });
+
+  it("counts START as agreeing to texts (Flock & Fund consent rule)", async () => {
+    loadIdsByMobileDigits.mock.mockImplementation(async () => ["P1"]);
+    await SmsOptOutHelper.optIn("CH1", "555-010-1000");
+    assert.equal(updateSmsConsent.mock.callCount(), 1);
+    const [church, person, when, source] = updateSmsConsent.mock.calls[0].arguments;
+    assert.deepEqual([church, person, source], ["CH1", "P1", "text"]);
+    assert.ok(when instanceof Date);
   });
 });

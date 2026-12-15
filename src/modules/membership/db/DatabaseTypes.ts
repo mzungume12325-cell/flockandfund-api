@@ -43,6 +43,8 @@ interface PeopleTable {
   conversationId?: string;
   optedOut?: boolean;
   smsOptedOut?: boolean;
+  smsConsentDate?: Date | null;
+  smsConsentSource?: string | null;
   disablePrivateMessages?: boolean;
   nametagNotes?: string;
   donorNumber?: string;
