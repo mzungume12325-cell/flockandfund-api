@@ -133,6 +133,9 @@ export class TextingController extends MessagingBaseController {
         }
       } else if (req.body?.agree === false) await SmsConsentHelper.clear(au.churchId, au.personId);
       else return this.json({ error: "agree must be true or false" }, 400);
+      // The Texts box is the member's one switch for texts, so keep the old "Text messages" preference in step with it.
+      const pref = await this.repos.notificationPreference.loadByPersonId(au.churchId, au.personId);
+      if (pref && !!pref.allowSms !== req.body.agree) await this.repos.notificationPreference.save({ ...pref, allowSms: req.body.agree });
       return { ...(await this.consentView(au.churchId, au.personId)), confirmationSent };
     });
   }
