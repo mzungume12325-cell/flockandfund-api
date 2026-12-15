@@ -50,6 +50,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@anthropic-ai/sdk": "1.18.0",
     "@aws-sdk/client-apigatewaymanagementapi": "^3.862.0",
     "@aws-sdk/client-cloudwatch-logs": "^3.862.0",
     "@aws-sdk/client-polly": "^3.862.0",

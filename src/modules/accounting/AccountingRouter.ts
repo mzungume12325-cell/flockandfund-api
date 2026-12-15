@@ -7,6 +7,7 @@ import * as svc from "./AccountingService.js";
 import type { Ctx } from "./AccountingService.js";
 import { stripeStatus, syncStripeNow } from "./AccountingStripe.js";
 import * as books from "./BooksImport.js";
+import * as smart from "./SmartPhoto.js";
 
 /**
  * The accounting routes, all under /accounting. One table instead of B1's controller classes, so
@@ -92,6 +93,14 @@ export const ROUTES: Route[] = [
   ["get", "/import/books", "view", (c) => books.booksImports(c)],
   ["post", "/import/books/:id/undo", "close", (c, r) => books.undoBooks(c, r.params.id, r.body)],
 
+  // Smart plan: fill a deposit or a bill from a photo. Reading writes nothing; the treasurer saves through the routes above.
+  // Off (503 SMART_OFF) unless ANTHROPIC_API_KEY is set and the church is named in SMART_CHURCH_IDS (see SmartRead.ts).
+  ["get", "/smart", "view", (c) => smart.smartStatus(c)],
+  ["post", "/smart/read-photo", "edit", (c, r) => smart.readPhoto(c, r.body)],
+  ["post", "/smart/match-people", "edit", (c, r) => smart.matchPeople(c, r.body)],
+  ["post", "/smart/photos", "edit", (c, r) => smart.keepPhoto(c, r.body)],
+  ["get", "/smart/photos/:source/:id", "view", (c, r) => smart.photoOf(c, r.params.source, r.params.id)],
+
   ["get", "/reports/funds", "view", (c, r) => svc.reportFunds(c, q(r, "from"), q(r, "to"))],
   ["get", "/reports/activities", "view", (c, r) => svc.reportActivities(c, q(r, "from"), q(r, "to"))],
   ["get", "/reports/position", "view", (c, r) => svc.reportPosition(c, q(r, "asOf"))],
@@ -109,10 +118,12 @@ export function allowed(au: Pick<AuthenticatedUser, "checkAccess">, need: Need):
 // Ledger refusals are the treasurer's to read ("the books are closed through March 31"), so they
 // go back as they are. Anything else is our bug or the database: logged, and not shown.
 const NOT_FOUND = new Set(["NOT_FOUND", "UNKNOWN_FUND", "UNKNOWN_ACCOUNT"]);
+// Not the treasurer's to fix: the Smart plan is off for this church, or the photo reader could not be reached.
+const UNAVAILABLE = new Set(["SMART_OFF", "READER_DOWN"]);
 
 export function errorReply(err: unknown): { status: number; body: { error: { code: string; message: string } } } {
   if (err instanceof LedgerError) {
-    const status = NOT_FOUND.has(err.code) ? 404 : err.code === "CHURCH_NOT_SET_UP" ? 409 : 400;
+    const status = NOT_FOUND.has(err.code) ? 404 : UNAVAILABLE.has(err.code) ? 503 : err.code === "CHURCH_NOT_SET_UP" ? 409 : 400;
     return { status, body: { error: { code: err.code, message: err.message } } };
   }
   return { status: 500, body: { error: { code: "SERVER_ERROR", message: "Something went wrong on our side. Nothing was changed." } } };
