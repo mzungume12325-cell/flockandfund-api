@@ -1,6 +1,6 @@
 // GENERATED from the accounting package (for-his-glory/accounting). Do not edit here:
 // change it there, run its tests, then `node scripts/sync-to-api.mjs`.
-import type { Generated } from "kysely";
+import type { ColumnType, Generated } from "kysely";
 // Table shapes for the accounting database. See docs/fund-accounting-data-model.md.
 // Money is always whole cents. Dates are 'YYYY-MM-DD' strings in the church's time zone;
 // the connection must use dateStrings (see connect.ts) so DATE values never shift.
@@ -480,6 +480,55 @@ export interface AcctPayoutsTable {
   updatedAt: string;
 }
 
+export type SmartKind = "sort" | "match" | "recurring" | "flag" | "month_end" | "board_report" | "photo_deposit" | "photo_bill";
+export type SmartSource = "last_time" | "ai" | "rule";
+export type SmartOutcome = "accepted" | "changed" | "dismissed";
+
+/** What the Smart plan prepared and why. Append-only. JSON goes in as text and comes back parsed. */
+export interface AcctSmartSuggestionsTable {
+  id: string;
+  churchId: string;
+  kind: SmartKind;
+  source: SmartSource;
+  /** What the suggestion is about, e.g. sort:<bankTxnId>; the same key finds an earlier answer. */
+  subjectKey: string;
+  suggestion: ColumnType<unknown, string, never>;
+  /** 0 to 100. */
+  confidence: number;
+  reason: string;
+  model: string | null;
+  promptVersion: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** What the treasurer did with a suggestion: one outcome each, never changed. */
+export interface AcctSmartOutcomesTable {
+  id: string;
+  churchId: string;
+  suggestionId: string;
+  outcome: SmartOutcome;
+  changedTo: ColumnType<unknown, string | null, never>;
+  entryId: string | null;
+  decidedBy: string;
+  decidedAt: string;
+}
+
+/** One row per request sent to the model, for the daily limit and the cost. No prompt or answer text. */
+export interface AcctSmartRequestsTable {
+  id: string;
+  churchId: string;
+  day: string;
+  purpose: string;
+  model: string;
+  promptVersion: string;
+  inputTokens: number;
+  outputTokens: number;
+  examplesSent: number;
+  ok: number;
+  at: string;
+}
+
 export interface AccountingDatabase {
   acctSettings: AcctSettingsTable;
   acctAccounts: AcctAccountsTable;
@@ -514,4 +563,7 @@ export interface AccountingDatabase {
   acctStripeBalanceTxns: AcctStripeBalanceTxnsTable;
   acctPayouts: AcctPayoutsTable;
   acctStripeSync: AcctStripeSyncTable;
+  acctSmartSuggestions: AcctSmartSuggestionsTable;
+  acctSmartOutcomes: AcctSmartOutcomesTable;
+  acctSmartRequests: AcctSmartRequestsTable;
 }

@@ -8,6 +8,7 @@ import type { Ctx } from "./AccountingService.js";
 import { stripeStatus, syncStripeNow } from "./AccountingStripe.js";
 import * as books from "./BooksImport.js";
 import * as smart from "./SmartPhoto.js";
+import * as keeper from "./SmartBookkeeper.js";
 
 /**
  * The accounting routes, all under /accounting. One table instead of B1's controller classes, so
@@ -100,6 +101,19 @@ export const ROUTES: Route[] = [
   ["post", "/smart/match-people", "edit", (c, r) => smart.matchPeople(c, r.body)],
   ["post", "/smart/photos", "edit", (c, r) => smart.keepPhoto(c, r.body)],
   ["get", "/smart/photos/:source/:id", "view", (c, r) => smart.photoOf(c, r.params.source, r.params.id)],
+  ["post", "/smart/photo-outcome", "edit", (c, r) => keeper.photoOutcome(c, r.body)],
+  // Smart plan: the bookkeeper ("Prepared for you"). Same switch. Approving runs the Bank page's own posting and matching
+  // as the user; nothing is added to the books without that click. Month-end pages need Close, like closing itself.
+  ["get", "/smart/bookkeeper/count", "view", (c) => keeper.preparedCount(c)],
+  ["get", "/smart/bookkeeper", "view", (c) => keeper.prepared(c)],
+  ["post", "/smart/bookkeeper/prepare", "edit", (c) => keeper.prepare(c)],
+  ["post", "/smart/bookkeeper/approve", "edit", (c, r) => keeper.approve(c, r.body)],
+  ["post", "/smart/bookkeeper/dismiss", "edit", (c, r) => keeper.dismiss(c, r.body)],
+  ["post", "/smart/bookkeeper/month-end", "close", (c, r) => keeper.monthEnd(c, r.body)],
+  ["post", "/smart/bookkeeper/board-report", "close", (c, r) => keeper.boardReport(c, r.body)],
+  ["post", "/smart/bookkeeper/board-report/used", "close", (c, r) => keeper.boardReportUsed(c, r.body)],
+  ["get", "/smart/bookkeeper/usage", "view", (c) => keeper.usage(c)],
+  ["get", "/smart/bookkeeper/last-request", "view", (c) => keeper.lastRequest(c)],
 
   ["get", "/reports/funds", "view", (c, r) => svc.reportFunds(c, q(r, "from"), q(r, "to"))],
   ["get", "/reports/activities", "view", (c, r) => svc.reportActivities(c, q(r, "from"), q(r, "to"))],

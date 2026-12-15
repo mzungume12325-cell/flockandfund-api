@@ -66,7 +66,7 @@ function readerFor(churchId: string): PhotoReader {
   return claudeReader(process.env.ANTHROPIC_API_KEY as string, process.env.SMART_MODEL || DEFAULT_SMART_MODEL);
 }
 
-export const smartStatus = (ctx: Ctx) => Promise.resolve({ photoEntry: smartSwitch(ctx.churchId).on });
+export const smartStatus = (ctx: Ctx) => { const on = smartSwitch(ctx.churchId).on; return Promise.resolve({ photoEntry: on, bookkeeper: on }); };
 
 /** A photo in a request body, checked: an image of a kind the reader takes, base64, under the size limit. */
 export function checkImage(v: unknown): { mediaType: string; data: string; width: number; height: number } {
