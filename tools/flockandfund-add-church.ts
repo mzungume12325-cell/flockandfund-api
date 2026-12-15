@@ -2,7 +2,7 @@
 // Does what POST /membership/churches/add does (church, roles, email approval, currency), with OWNER_EMAIL as the
 // church's first admin. An owner with no login yet gets one with an unusable password: they set their own with
 // "Forgot password" on the staff site, so no password ever passes through this tool or its logs.
-// Safe to run twice: it stops if a church with that name already has its subdomain.
+// Safe to run twice. If the church already exists, the owner is added to its Domain Admins and All Members instead.
 // Run: CHURCH_NAME=... CHURCH_CITY=... CHURCH_STATE=IL OWNER_EMAIL=... OWNER_FIRST=... [OWNER_LAST=...] npx tsx tools/flockandfund-add-church.ts
 // Needs only MEMBERSHIP_CONNECTION_STRING. Inside Railway, run it as a one-off service (see docs/ios-release.md, "Hosting").
 import "reflect-metadata";
@@ -43,7 +43,18 @@ async function main() {
 
   const same = await repos.church.loadBySubDomain(ChurchHelper.suggestSubDomain(name));
   if (same && same.name === name) {
-    console.log(`Already there: ${name} (${same.id}, ${same.subDomain}). Nothing to do.`);
+    // The church exists: make sure this person is one of its admins (how a second admin, such as the pastor, is added).
+    const roles = await repos.role.loadByChurchId(same.id);
+    let added = 0;
+    for (const roleName of ["Domain Admins", "All Members"]) {
+      const role = (roles || []).find((r: any) => r.name === roleName);
+      if (!role) continue;
+      const members = await repos.roleMember.loadByRoleId(role.id, same.id);
+      if ((members || []).some((m: any) => m.userId === user.id)) continue;
+      await repos.roleMember.save({ churchId: same.id, roleId: role.id, userId: user.id } as never);
+      added++;
+    }
+    console.log(added ? `${name} (${same.id}) was already there; added this login to ${added} of its roles.` : `Already there: ${name} (${same.id}), and this login is already an admin. Nothing to do.`);
     return;
   }
 
