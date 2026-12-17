@@ -67,8 +67,8 @@ BEGIN
     -- Create Service Times
     INSERT INTO times (id, churchId, planId, displayName, startTime, endTime, teams) VALUES
     ('TIM00000001', 'CHU00000001', NULL, 'Sunday Morning Service', 
-     DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (7 - DAYOFWEEK(CURDATE())) DAY), INTERVAL 10 HOUR), 
-     DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (7 - DAYOFWEEK(CURDATE())) DAY), INTERVAL 11.5 HOUR), 'Worship,Technical'),
+     DATE_ADD(DATE_ADD(CURDATE(), INTERVAL ((8 - DAYOFWEEK(CURDATE())) % 7) DAY), INTERVAL 10 HOUR), 
+     DATE_ADD(DATE_ADD(CURDATE(), INTERVAL ((8 - DAYOFWEEK(CURDATE())) % 7) DAY), INTERVAL 11.5 HOUR), 'Worship,Technical'),
     ('TIM00000002', 'CHU00000001', NULL, 'Thursday Practice',
      DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (5 - DAYOFWEEK(CURDATE())) DAY), INTERVAL 19 HOUR),
      DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (5 - DAYOFWEEK(CURDATE())) DAY), INTERVAL 21 HOUR), 'Worship,Technical'),
@@ -76,7 +76,7 @@ BEGIN
     -- churches that only set a service start. Exercises the Accept/Decline button
     -- gating on the plan-detail Overview tab (discussion #863).
     ('TIM00000003', 'CHU00000001', 'PLA00000001', 'Sunday Service',
-     DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (7 - DAYOFWEEK(CURDATE())) DAY), INTERVAL 10 HOUR),
+     DATE_ADD(DATE_ADD(CURDATE(), INTERVAL ((8 - DAYOFWEEK(CURDATE())) % 7) DAY), INTERVAL 10 HOUR),
      NULL, 'Worship,Technical');
 
     -- Create Worship Plans
@@ -85,7 +85,7 @@ BEGIN
     -- "Registration deadline passed" / past-plan state on /mobile/volunteer)
     INSERT INTO plans (id, churchId, ministryId, planTypeId, name, serviceDate, notes, serviceOrder, contentType, contentId) VALUES
     ('PLA00000001', 'CHU00000001', 'GRP0000000a', 'PLT00000001', 'Upcoming Worship Schedule',
-     DATE_ADD(CURDATE(), INTERVAL (7 - DAYOFWEEK(CURDATE())) DAY),
+     DATE_ADD(CURDATE(), INTERVAL ((8 - DAYOFWEEK(CURDATE())) % 7) DAY),
      'Upcoming worship services including special seasonal service', 1, 'lesson', 'keYYf8Z8ZD1'),
     ('PLA00000002', 'CHU00000001', 'GRP0000000a', 'PLT00000001', 'Last Week Worship Schedule',
      DATE_SUB(CURDATE(), INTERVAL 7 DAY),
@@ -116,7 +116,7 @@ BEGIN
     -- Scripture and Sermon Section
     ('PLI00000009', 'CHU00000001', 'PLA00000001', NULL, 3, 'header', NULL, 'Scripture and Sermon', '', 0, NULL),
     ('PLI00000010', 'CHU00000001', 'PLA00000001', 'PLI00000009', 1, 'item', NULL, 'Scripture Reading', 'Matthew 5:1-12 - The Beatitudes', 120, 'https://www.biblegateway.com/passage/?search=Matthew%205:1-12&version=NIV'),
-    ('PLI00000011', 'CHU00000001', 'PLA00000001', 'PLI00000009', 2, 'item', NULL, 'Sermon:', 'Pastor John - Living the Beatitudes', 1800, 'https://example.com/sermon-notes/beatitudes'),
+    ('PLI00000011', 'CHU00000001', 'PLA00000001', 'PLI00000009', 2, 'item', NULL, 'Sermon', 'Pastor John - Living the Beatitudes', 1800, 'https://example.com/sermon-notes/beatitudes'),
 
     -- Communion Section
     ('PLI00000012', 'CHU00000001', 'PLA00000001', NULL, 4, 'header', NULL, 'Communion', '', 0, NULL),

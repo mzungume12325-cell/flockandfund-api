@@ -114,7 +114,7 @@ INSERT INTO sessions (id, churchId, groupId, serviceTimeId, sessionDate) VALUES
 -- 9:00 AM, attached to GRP00000001 (Sunday Morning Service) so /mobile/checkin
 -- has data anchoring "this week" when run any day of the year.
 ('SES00000029', 'CHU00000001', 'GRP00000001', 'SST00000001',
-   DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (7 - DAYOFWEEK(CURDATE())) DAY), INTERVAL '09:00:00' HOUR_SECOND));
+   DATE_ADD(DATE_ADD(CURDATE(), INTERVAL ((8 - DAYOFWEEK(CURDATE())) % 7) DAY), INTERVAL '09:00:00' HOUR_SECOND));
 
 -- Sample Visits (March 2024)
 INSERT INTO visits (id, churchId, personId, serviceId, groupId, visitDate, checkinTime, addedBy) VALUES 

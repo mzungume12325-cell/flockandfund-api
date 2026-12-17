@@ -207,13 +207,17 @@ export class Environment extends EnvironmentBase {
   }
 
   private static initializeModuleConfigs(config: EnvironmentConfigFile) {
-    // These can be overridden in monolith for internal calls
-    this.membershipApi = config.membershipApi || config.apiUrl + "/membership";
-    this.attendanceApi = config.attendanceApi || config.apiUrl + "/attendance";
-    this.contentApi = config.contentApi || config.apiUrl + "/content";
-    this.givingApi = config.givingApi || config.apiUrl + "/giving";
-    this.messagingApi = config.messagingApi || config.apiUrl + "/messaging";
-    this.doingApi = config.doingApi || config.apiUrl + "/doing";
+    // These can be overridden in monolith for internal calls.
+    // Flock & Fund: config/railway.json has an empty apiUrl, which made these relative ("/membership") and every
+    // server-to-itself call fail (e.g. /content/preview/data/:key answered 500). API_URL wins; otherwise the
+    // server calls itself on its own port.
+    const apiUrl = process.env.API_URL || config.apiUrl || "http://127.0.0.1:" + (process.env.PORT || process.env.SERVER_PORT || "8084");
+    this.membershipApi = config.membershipApi || apiUrl + "/membership";
+    this.attendanceApi = config.attendanceApi || apiUrl + "/attendance";
+    this.contentApi = config.contentApi || apiUrl + "/content";
+    this.givingApi = config.givingApi || apiUrl + "/giving";
+    this.messagingApi = config.messagingApi || apiUrl + "/messaging";
+    this.doingApi = config.doingApi || apiUrl + "/doing";
     this.storeApi = process.env.STORE_API_URL || config.storeApi || "";
     this.lessonsApi = process.env.LESSONS_API_URL || config.lessonsApi || "";
     this.ministryStuffApi = process.env.MINISTRYSTUFF_API_URL || config.ministryStuffApi || "";
