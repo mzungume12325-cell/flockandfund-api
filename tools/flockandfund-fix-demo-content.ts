@@ -1,5 +1,6 @@
 // Flock & Fund one-off: tidy the demo church Grace's website so it agrees with itself (signed-out test, 2026-12-17).
 //  - Service times on Home and in the footer said 9:00 & 11:00 AM; Grace's weekly services are at 10:00 AM and 6:00 PM.
+//    Home's "Sunday School for all ages at 10:00 AM" missed the first run (launch check, same day); it says 9:00 AM too.
 //  - "Plan Your Visit" on About went to the top of Home; it now opens Home's "Visit Us This Sunday" section (#visit).
 //  - The newest sample sermon was from January 2026 (signed-in test, same day): all of Grace's sermons move forward by
 //    whole weeks so the newest falls in the past week, keeping their weekday, order and spacing.
@@ -28,6 +29,7 @@ export const fixText = (json: string): string =>
   json
     .replace(/9:00 &amp; 11:00 AM/g, "10:00 AM &amp; 6:00 PM")
     .replace(/Sunday School at 10:00 AM/g, "Sunday School at 9:00 AM")
+    .replace(/Sunday School for all ages at 10:00 AM/g, "Sunday School for all ages at 9:00 AM")
     .replace(/href='\/'>Plan Your Visit/g, "href='/#visit'>Plan Your Visit")
     .replace(/href=''\/''>Plan Your Visit/g, "href=''/#visit''>Plan Your Visit");
 
@@ -35,7 +37,7 @@ async function main() {
   const cfg = DatabaseUrlParser.parseConnectionString(process.env.CONTENT_CONNECTION_STRING || "");
   const db = await mysql.createConnection({ host: cfg.host, port: cfg.port || 3306, user: cfg.user, password: cfg.password, database: cfg.database });
   try {
-    const [rows] = await db.query("SELECT id, answersJSON FROM elements WHERE churchId = ? AND (answersJSON LIKE '%11:00 AM%' OR answersJSON LIKE '%Sunday School at 10:00%' OR answersJSON LIKE '%Plan Your Visit%')", [CHURCH]);
+    const [rows] = await db.query("SELECT id, answersJSON FROM elements WHERE churchId = ? AND (answersJSON LIKE '%11:00 AM%' OR answersJSON LIKE '%Sunday School at 10:00%' OR answersJSON LIKE '%Sunday School for all ages at 10:00%' OR answersJSON LIKE '%Plan Your Visit%')", [CHURCH]);
     let changed = 0;
     for (const r of rows as { id: string; answersJSON: string }[]) {
       const after = fixText(r.answersJSON || "");

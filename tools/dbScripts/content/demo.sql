@@ -252,14 +252,6 @@ BEGIN
     -- Event Exceptions
     -- Note: Using dynamic dates relative to current date
     INSERT INTO eventExceptions (id, churchId, eventId, exceptionDate, recurrenceDate) VALUES
-    -- Service Cancellations - Set for 2 weeks from now
-    ('EXC00000001', 'CHU00000001', 'EVT00000001', 
-        DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (6 - WEEKDAY(CURDATE())) DAY), INTERVAL '10:00:00' HOUR_SECOND) + INTERVAL 14 DAY,
-        DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (6 - WEEKDAY(CURDATE())) DAY), INTERVAL '10:00:00' HOUR_SECOND) + INTERVAL 14 DAY),
-    ('EXC00000002', 'CHU00000001', 'EVT00000002', 
-        DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (6 - WEEKDAY(CURDATE())) DAY), INTERVAL '18:00:00' HOUR_SECOND) + INTERVAL 14 DAY,
-        DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (6 - WEEKDAY(CURDATE())) DAY), INTERVAL '18:00:00' HOUR_SECOND) + INTERVAL 14 DAY),
-
     -- Location Changes - Set for 3 weeks from now
     ('EXC00000003', 'CHU00000001', 'EVT00000008', 
         DATE_ADD(DATE_ADD(CURDATE(), INTERVAL (1 - WEEKDAY(CURDATE()) + 7) % 7 DAY), INTERVAL '19:00:00' HOUR_SECOND) + INTERVAL 21 DAY,
@@ -412,7 +404,7 @@ BEGIN
     -- ========== Home Page ==========
     -- Hero
     ('ELE00000001', 'CHU00000001', 'SEC00000001', NULL, 'text', 1, NULL,
-      '{"text": "<h1>Welcome Home to Grace Community Church</h1><h3>A place to belong, grow, and serve &mdash; together.</h3><p>Join us this Sunday at 9:00 &amp; 11:00 AM in Springfield. However you come, come as you are.</p><p><a class=''btn btn-light btn-large'' href=''/about''>Plan Your Visit</a> &nbsp; <a class=''btn btn-transparentLight btn-large'' href=''/stream''>Watch Online</a></p>", "textAlignment": "center"}',
+      '{"text": "<h1>Welcome Home to Grace Community Church</h1><h3>A place to belong, grow, and serve &mdash; together.</h3><p>Join us this Sunday at 10:00 AM &amp; 6:00 PM in Springfield. However you come, come as you are.</p><p><a class=''btn btn-light btn-large'' href=''/about''>Plan Your Visit</a> &nbsp; <a class=''btn btn-transparentLight btn-large'' href=''/stream''>Watch Online</a></p>", "textAlignment": "center"}',
       NULL,
       '{"onShow": "fadeIn", "onShowSpeed": "slow"}'),
 
@@ -423,7 +415,7 @@ BEGIN
     ('ELE00000003', 'CHU00000001', 'SEC00000002', NULL, 'row', 2, NULL, '{"columns": "4,4,4"}', NULL, NULL),
     ('ELE00000004', 'CHU00000001', 'SEC00000002', NULL, 'column', 1, 'ELE00000003', '{"size": 4, "mobileSize": 12}', NULL, NULL),
     ('ELE00000005', 'CHU00000001', 'SEC00000002', NULL, 'card', 1, 'ELE00000004',
-      '{"title": "Sunday Services", "titleAlignment": "center", "photo": "/tempLibrary/backgrounds/worship.jpg", "photoAlt": "Sunday worship", "text": "<p><strong>9:00 &amp; 11:00 AM</strong></p><p>Modern worship and practical, biblical teaching. Sunday School for all ages at 10:00 AM.</p>", "textAlignment": "center"}',
+      '{"title": "Sunday Services", "titleAlignment": "center", "photo": "/tempLibrary/backgrounds/worship.jpg", "photoAlt": "Sunday worship", "text": "<p><strong>10:00 AM &amp; 6:00 PM</strong></p><p>Modern worship and practical, biblical teaching. Sunday School for all ages at 9:00 AM.</p>", "textAlignment": "center"}',
       NULL, '{"onShow": "fadeIn", "onShowSpeed": "normal"}'),
     ('ELE00000006', 'CHU00000001', 'SEC00000002', NULL, 'column', 2, 'ELE00000003', '{"size": 4, "mobileSize": 12}', NULL, NULL),
     ('ELE00000007', 'CHU00000001', 'SEC00000002', NULL, 'card', 1, 'ELE00000006',
@@ -570,7 +562,7 @@ BEGIN
       NULL, NULL),
     ('ELE00000061', 'CHU00000001', 'SEC00000021', 'BLK00000002', 'column', 3, 'ELE00000056', '{"size": 3, "mobileSize": 12}', NULL, NULL),
     ('ELE00000062', 'CHU00000001', 'SEC00000021', 'BLK00000002', 'text', 1, 'ELE00000061',
-      '{"text": "<h4>Service Times</h4><p>Sundays<br>9:00 &amp; 11:00 AM<br>Sunday School at 10:00 AM</p>"}',
+      '{"text": "<h4>Service Times</h4><p>Sundays<br>10:00 AM &amp; 6:00 PM<br>Sunday School at 9:00 AM</p>"}',
       NULL, NULL),
     ('ELE00000063', 'CHU00000001', 'SEC00000021', 'BLK00000002', 'column', 4, 'ELE00000056', '{"size": 3, "mobileSize": 12}', NULL, NULL),
     ('ELE00000064', 'CHU00000001', 'SEC00000021', 'BLK00000002', 'text', 1, 'ELE00000063',
