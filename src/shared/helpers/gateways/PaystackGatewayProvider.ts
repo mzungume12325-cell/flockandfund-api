@@ -2,8 +2,11 @@ import express from "express";
 import Axios from "axios";
 import crypto from "crypto";
 import { Environment } from "../Environment.js";
+import { ChurchClock } from "../ChurchClock.js";
+import { DateHelper } from "../DateHelper.js";
 import { Donation, DonationBatch, EventLog, FundDonation } from "../../../modules/giving/models/index.js";
 import type { Customer } from "../../../modules/giving/models/index.js";
+import { GiftDay } from "../../../modules/giving/helpers/GiftDay.js";
 import {
   IGatewayProvider, WebhookResult, ChargeResult, SubscriptionResult, GatewayConfig, ProviderCapabilities, WebhookEventClassification, GatewayPaymentRequest,
   GatewaySubscriptionUpdate, GatewayPerson, GatewayInterval, GivingRepos, GatewayObject, GatewayWebhookData, GatewayAttachOptions, GatewayAttachBody,
@@ -245,19 +248,20 @@ export class PaystackGatewayProvider implements IGatewayProvider {
     throw new Error(`Paystack does not support a ${count} ${unit} interval`);
   }
 
-  private anchorDate(anchor: number | undefined): Date {
+  // Days on the church's calendar, as midnight in the server's zone.
+  private anchorDate(anchor: number | undefined, zone: string): Date {
     let ms = Number(anchor || Date.now());
     if (ms < 10000000000) ms *= 1000;
-    return new Date(ms);
+    return ChurchClock.asDate(GiftDay.startDay(ms, zone));
   }
 
-  private startsInFuture(anchor: number | undefined): boolean {
-    return this.anchorDate(anchor).toISOString().slice(0, 10) > new Date().toISOString().slice(0, 10);
+  private startsInFuture(anchor: number | undefined, zone: string): boolean {
+    return this.anchorDate(anchor, zone) > ChurchClock.asDate(ChurchClock.day(zone));
   }
 
-  private nextChargeDate(anchor: number | undefined, interval: GatewayInterval | undefined): Date {
-    if (this.startsInFuture(anchor)) return this.anchorDate(anchor);
-    const next = new Date();
+  private nextChargeDate(anchor: number | undefined, interval: GatewayInterval | undefined, zone: string): Date {
+    if (this.startsInFuture(anchor, zone)) return this.anchorDate(anchor, zone);
+    const next = ChurchClock.asDate(ChurchClock.day(zone));
     const unit = interval?.interval || "month";
     const count = Number(interval?.interval_count || 1);
     if (unit === "week") next.setDate(next.getDate() + 7 * count);
@@ -269,6 +273,7 @@ export class PaystackGatewayProvider implements IGatewayProvider {
   // Popup already took the first gift; verify it, then schedule the rest on a plan.
   async createSubscription(config: GatewayConfig, subscriptionData: GatewayPaymentRequest): Promise<SubscriptionResult> {
     try {
+      const zone = await ChurchClock.zone(config.churchId);
       const saved = subscriptionData.paymentMethodId || (this.ownsPaymentMethodId(String(subscriptionData.id || "")) ? subscriptionData.id : null);
       let authorization: PaystackAuthorization;
       let customerCode: string;
@@ -278,7 +283,7 @@ export class PaystackGatewayProvider implements IGatewayProvider {
         customerCode = subscriptionData.customerId;
         if (!customerCode) return { success: false, subscriptionId: "", data: { error: "No saved customer for this payment method" } };
         // A saved method has no popup charge behind it; take the first gift now unless the schedule starts later.
-        if (!this.startsInFuture(subscriptionData.billing_cycle_anchor)) {
+        if (!this.startsInFuture(subscriptionData.billing_cycle_anchor, zone)) {
           initialTx = await this.api(config, "post", "/transaction/charge_authorization", {
             authorization_code: saved,
             email: subscriptionData.email || subscriptionData.person?.email,
@@ -310,12 +315,12 @@ export class PaystackGatewayProvider implements IGatewayProvider {
         interval,
         currency: String(subscriptionData.currency || "").toUpperCase() || undefined
       });
-      const startDate = this.nextChargeDate(subscriptionData.billing_cycle_anchor, intervalData);
+      const startDate = this.nextChargeDate(subscriptionData.billing_cycle_anchor, intervalData, zone);
       const sub = await this.api<PaystackSubscription>(config, "post", "/subscription", {
         customer: customerCode,
         plan: plan.plan_code,
         authorization: authorization.authorization_code,
-        start_date: startDate.toISOString()
+        start_date: ChurchClock.instant(zone, DateHelper.toMysqlDateOnly(startDate)!, 12).toISOString()
       });
       const data: PaystackSubscriptionData = { ...sub, status: "active", customerId: customerCode, authorization, initialTx };
       return {
@@ -526,7 +531,7 @@ export class PaystackGatewayProvider implements IGatewayProvider {
       batchId: batch.id,
       personId,
       transactionId: String(eventData.reference || eventData.id || ""),
-      donationDate: new Date(eventData.paid_at || eventData.created_at || Date.now()),
+      donationDate: await GiftDay.of(churchId, eventData.paid_at || eventData.created_at || Date.now()),
       amount,
       method,
       methodDetails,

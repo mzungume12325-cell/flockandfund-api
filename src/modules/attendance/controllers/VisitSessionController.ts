@@ -4,6 +4,7 @@ import axios from "axios";
 import { AttendanceBaseController } from "./AttendanceBaseController.js";
 import { VisitSession, Visit, Session, ServiceTime } from "../models/index.js";
 import { Permissions, Environment } from "../../../shared/helpers/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { WebhookDispatcher } from "../../../shared/webhooks/index.js";
 import { CheckedInByHelper } from "../helpers/CheckedInByHelper.js";
 import { SelfCheckinHelper } from "../helpers/SelfCheckinHelper.js";
@@ -105,6 +106,11 @@ export class VisitSessionController extends AttendanceBaseController {
     return { status: 200, enabled: SelfCheckinHelper.isOn(group.selfCheckin) };
   }
 
+  // The church's day, not the phone's or the server's: everyone in the group shares one week.
+  private async churchDay(churchId: string) {
+    return ChurchClock.day(await ChurchClock.zone(churchId));
+  }
+
   private async selfCheckinStatus(churchId: string, groupId: string, personId: string, day: string, enabled: boolean) {
     const { from, to } = SelfCheckinHelper.week(day);
     const sessions = await this.repos.session.loadWeekForPerson(churchId, groupId, from, to, personId);
@@ -119,7 +125,7 @@ export class VisitSessionController extends AttendanceBaseController {
       const groupId = req.query.groupId?.toString() || "";
       const gate = await this.selfCheckinGate(au, groupId);
       if (gate.status !== 200) return this.json({ error: gate.error }, gate.status);
-      return this.selfCheckinStatus(au.churchId, groupId, au.personId, SelfCheckinHelper.day(req.query.date?.toString()), !!gate.enabled);
+      return this.selfCheckinStatus(au.churchId, groupId, au.personId, await this.churchDay(au.churchId), !!gate.enabled);
     });
   }
 
@@ -130,7 +136,7 @@ export class VisitSessionController extends AttendanceBaseController {
       const gate = await this.selfCheckinGate(au, groupId);
       if (gate.status !== 200) return this.json({ error: gate.error }, gate.status);
       if (!gate.enabled) return this.json({ error: "Weekly check-in is off for this group" }, 403);
-      const day = SelfCheckinHelper.day(req.body?.date);
+      const day = await this.churchDay(au.churchId);
       const before = await this.selfCheckinStatus(au.churchId, groupId, au.personId, day, true);
       if (before.checkedIn) return before;
 
@@ -159,7 +165,7 @@ export class VisitSessionController extends AttendanceBaseController {
       const groupId = req.query.groupId?.toString() || "";
       const gate = await this.selfCheckinGate(au, groupId);
       if (gate.status !== 200) return this.json({ error: gate.error }, gate.status);
-      const day = SelfCheckinHelper.day(req.query.date?.toString());
+      const day = await this.churchDay(au.churchId);
       const { from, to } = SelfCheckinHelper.week(day);
       const sessions = await this.repos.session.loadWeekForPerson(au.churchId, groupId, from, to, au.personId);
       for (const s of sessions.filter((x) => Number(x.mine) > 0)) {

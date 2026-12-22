@@ -15,6 +15,7 @@ mock.module("../../helpers/index.js", {
 mock.module("../../models/requests.js", { exports: {} });
 mock.module("../../../../shared/webhooks/index.js", { exports: { WebhookDispatcher: { emit: mock.fn() } } });
 mock.module("@churchapps/apihelper", { exports: { ArrayHelper: { getAll: (): unknown[] => [], getIds: (): string[] => [] }, SlugHelper: { slugifyString: (s: string) => s } } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: mock.fn() } });
 mock.module("../../../../shared/infrastructure/KyselyPool.js", { exports: { KyselyPool: { getDb: mock.fn() } } });
 
 const { GroupController } = await import("../GroupController.js");

@@ -35,6 +35,10 @@ describe("RecurrenceHelper on the church's clock", () => {
   it("stays at 7 PM after the March clock change", () => {
     assert.deepEqual(run({}, "2027-03-10T12:00:00Z", "2027-03-19T12:00:00Z"), ["2027-03-11T01:00:00.000Z", "2027-03-18T00:00:00.000Z"]);
   });
+  it("sees a meeting that is already under way when the window opens", () => {
+    assert.deepEqual(run({}, "2026-12-10T01:30:00Z", "2026-12-10T03:00:00Z"), ["2026-12-10T01:00:00.000Z"]);
+    assert.deepEqual(run({}, "2026-12-10T02:00:00Z", "2026-12-10T03:00:00Z"), []); // just over
+  });
   it("drops the cancelled evening only", () => {
     assert.deepEqual(run({ exceptionDates: ["2026-12-10T01:00:00Z"] }, "2026-12-08T00:00:00Z", "2026-12-20T00:00:00Z"), ["2026-12-17T01:00:00.000Z"]);
   });

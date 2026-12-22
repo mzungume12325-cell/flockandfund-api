@@ -43,6 +43,22 @@ export class ReminderOccurrenceRepo {
     return getDb().selectFrom("reminderOccurrences").selectAll().where("occurrenceKey", "=", occurrenceKey).executeTakeFirst();
   }
 
+  // A definition's scheduled rows (Send now rows left out), whatever their status, from a moment on.
+  public async loadScheduledForDefinition(definitionId: string, from: Date) {
+    return getDb().selectFrom("reminderOccurrences").select(["id", "occurrenceKey", "status", "fireAt", "occLocalISO"])
+      .where("definitionId", "=", definitionId)
+      .where("fireAt", ">=", mysqlDate(from))
+      .where("occurrenceKey", "not like", "%:now:%")
+      .execute();
+  }
+
+  public async cancelFuturePending(ids: string[]) {
+    if (ids.length === 0) return;
+    await getDb().updateTable("reminderOccurrences").set({ status: "cancelled" })
+      .where("id", "in", ids).where("status", "=", "pending")
+      .where("fireAt", ">", sql<Date>`NOW()`).execute();
+  }
+
   public async loadDue(limit = 100) {
     return getDb().selectFrom("reminderOccurrences").selectAll()
       .where((eb) => eb.or([

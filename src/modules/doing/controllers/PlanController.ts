@@ -11,6 +11,7 @@ import { LessonTrimHelper } from "../helpers/LessonTrimHelper.js";
 import { Assignment, BlockoutDate, Plan, PlanItem, PlanItemTime, Position, SchedulingPreference, Time } from "../models/index.js";
 import { DoingBaseController } from "./DoingBaseController.js";
 import { PlanAuth, Permissions } from "../../../shared/helpers/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
 import { InternalEventBus } from "../../../shared/events/InternalEventBus.js";
 
@@ -33,7 +34,7 @@ export class PlanController extends DoingBaseController {
   @httpGet("/presenter")
   public async getForPresenter(req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {
-      return await this.repos.plan.load7Days(au.churchId);
+      return await this.repos.plan.load7Days(au.churchId, ChurchClock.day(await ChurchClock.zone(au.churchId)));
     });
   }
 
@@ -100,7 +101,8 @@ export class PlanController extends DoingBaseController {
   @httpGet("/public/signup/:churchId")
   public async getSignupPlans(@requestParam("churchId") churchId: string, req: express.Request, res: express.Response): Promise<unknown> {
     return this.actionWrapperAnon(req, res, async () => {
-      let plans: Plan[] = (await this.repos.plan.loadSignupPlans(churchId)) as Plan[];
+      const timeZone = await ChurchClock.zone(churchId);
+      let plans: Plan[] = (await this.repos.plan.loadSignupPlans(churchId, ChurchClock.day(timeZone))) as Plan[];
       if (plans.length === 0) return [];
 
       // Church setting: show only the next week of each plan type. Plans are already soonest-first.
@@ -118,8 +120,6 @@ export class PlanController extends DoingBaseController {
       const allPositions: Position[] = (await this.repos.position.loadByPlanIds(churchId, planIds)) as Position[];
       const allAssignments: Assignment[] = (await this.repos.assignment.loadByPlanIds(churchId, planIds)) as Assignment[];
       const allTimes: Time[] = (await this.repos.time.loadByPlanIds(churchId, planIds)) as Time[];
-      const needsZone = plans.some(p => p.signupDeadlineHours && !allTimes.some(t => t.planId === p.id && t.startTime));
-      const timeZone = needsZone ? await SignupDeadlineHelper.churchTimeZone(churchId) : undefined;
 
       return plans.map(plan => {
         const positions = allPositions
@@ -173,13 +173,15 @@ export class PlanController extends DoingBaseController {
     const timeIdMap = new Map<string, string>();
     const promises: Promise<unknown>[] = [];
 
+    const timeZone = times.length > 0 ? await ChurchClock.zone(churchId) : undefined;
+
     // Copy times and track old->new id mapping
     for (const time of times) {
       const oldTimeId = time.id;
       time.id = null;
       time.planId = targetPlan.id;
-      time.startTime = PlanCopyDateHelper.shiftTime(time.startTime || new Date(), targetPlan.serviceDate || new Date(), oldPlan.serviceDate || new Date());
-      time.endTime = PlanCopyDateHelper.shiftTime(time.endTime || new Date(), targetPlan.serviceDate || new Date(), oldPlan.serviceDate || new Date());
+      time.startTime = PlanCopyDateHelper.shiftTime(time.startTime || new Date(), targetPlan.serviceDate || new Date(), oldPlan.serviceDate || new Date(), timeZone);
+      time.endTime = PlanCopyDateHelper.shiftTime(time.endTime || new Date(), targetPlan.serviceDate || new Date(), oldPlan.serviceDate || new Date(), timeZone);
       const savedTime = await this.repos.time.save(time);
       if (oldTimeId) timeIdMap.set(oldTimeId, savedTime.id || "");
     }
@@ -289,8 +291,9 @@ export class PlanController extends DoingBaseController {
         householdPeople = [];
       }
 
+      const timeZone = await ChurchClock.zone(au.churchId);
       const runId = UniqueIdHelper.shortId();
-      const created = await PlanHelper.autofill({ plan, positions, assignments, blockoutDates, teams, lastServed, assignmentsOnSameDate, preferences, monthServeCounts, householdPeople, times }, runId);
+      const created = await PlanHelper.autofill({ plan, positions, assignments, blockoutDates, teams, lastServed, assignmentsOnSameDate, preferences, monthServeCounts, householdPeople, times, timeZone }, runId);
 
       return { plan, created: created.length, runId: created.length > 0 ? runId : null };
     });

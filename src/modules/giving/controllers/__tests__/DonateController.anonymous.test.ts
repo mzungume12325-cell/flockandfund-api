@@ -6,6 +6,7 @@ import type { ChargeRequest } from "../types.js";
 import type { DonateController as DonateControllerType } from "../DonateController.js";
 
 type AnyFn = (...args: unknown[]) => unknown;
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../GivingBaseController.js", { exports: { GivingBaseController: class { public repos: unknown; } } });
 mock.module("../../../../shared/helpers/Permissions.js", { exports: { Permissions: { donations: { edit: "e", view: "v" } } } });
 mock.module("../../../../shared/helpers/Environment.js", { exports: { Environment: { appEnv: "dev", membershipApi: "http://test" } } });

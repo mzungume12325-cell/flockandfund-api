@@ -9,6 +9,7 @@ mock.module("@churchapps/apihelper", { exports: { DateHelper: { addDays: (d: Dat
 mock.module("../../../../shared/helpers/NotificationService.js", { exports: { NotificationService: { createNotifications: mock.fn() } } });
 mock.module("../ConjunctionHelper.js", { exports: { ConjunctionHelper: {} } });
 mock.module("../StepActionHelper.js", { exports: { StepActionHelper: { runActionsForStep: mock.fn(async (): Promise<void> => undefined) } } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ id: "c1", timeZone: "America/Chicago" }) }) } });
 mock.module("../../../../shared/infrastructure/index.js", { exports: { RepoManager: { getRepos: mock.fn() } } });
 mock.module("../../repositories/index.js", { exports: { Repos: class {} } });
 

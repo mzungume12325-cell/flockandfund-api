@@ -1,6 +1,7 @@
 import { Donation, DonationBatch, EventLog, FundDonation } from "../../modules/giving/models/index.js";
 import type { Repos } from "../../modules/giving/repositories/Repos.js";
 import type { FundAllocation, GatewayObject, GatewayWebhookData } from "./gateways/IGatewayProvider.js";
+import { GiftDay } from "../../modules/giving/helpers/GiftDay.js";
 
 // ePayMints API response (payment, refund, transaction status, settlement or customer).
 export interface EPayMintsResult extends GatewayObject {
@@ -357,7 +358,7 @@ export class EPayMintsHelper {
       personId,
       method: "ePayMints",
       methodDetails: eventData.transaction_id,
-      donationDate: new Date(eventData.timestamp || Date.now()),
+      donationDate: await GiftDay.of(churchId, eventData.timestamp || Date.now()),
       notes: eventData.description || ""
     };
 

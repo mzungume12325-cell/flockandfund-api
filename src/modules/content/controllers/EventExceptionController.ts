@@ -4,6 +4,7 @@ import { AuthenticatedUser } from "@churchapps/apihelper";
 import { ContentBaseController } from "./ContentBaseController.js";
 import { EventException } from "../models/index.js";
 import { Permissions } from "../helpers/index.js";
+import { InternalEventBus } from "../../../shared/events/InternalEventBus.js";
 
 @controller("/content/eventExceptions")
 export class EventExceptionController extends ContentBaseController {
@@ -25,6 +26,7 @@ export class EventExceptionController extends ContentBaseController {
           promises.push(this.repos.eventException.save(eventException));
         });
         const result = await Promise.all(promises);
+        await this.exceptionsChanged(au.churchId, result);
         return result;
       }
     });
@@ -37,9 +39,15 @@ export class EventExceptionController extends ContentBaseController {
       if (!(await this.canEdit(au, existing ? [existing] : []))) return this.json({}, 401);
       else {
         await this.repos.eventException.delete(au.churchId, id);
+        if (existing) await this.exceptionsChanged(au.churchId, [existing]);
         return this.json({});
       }
     });
+  }
+
+  // Queued reminders must follow a cancelled (or restored) date right away.
+  private async exceptionsChanged(churchId: string, exceptions: EventException[]) {
+    for (const id of new Set(exceptions.map((e) => e.eventId).filter(Boolean))) await InternalEventBus.publish(churchId, "event.exceptionsChanged", { id });
   }
 
   // Same people who can save the parent event: staff, or a leader of the event's group.

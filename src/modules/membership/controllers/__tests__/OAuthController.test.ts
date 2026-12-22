@@ -8,6 +8,7 @@ const helpersMock = {
   UniqueIdHelper: { shortId: () => "short", secret: () => "a".repeat(64) },
   UserHelper: { loadExpandedPermissions: mock.fn(async () => []) },
   PublicPersonRateLimiter: { allow: mock.fn(async () => true) },
+  MembershipStatusHelper: { applyBases: mock.fn(async () => undefined) },
   LoginRateLimiter: { getClientIp: () => "127.0.0.1" }
 };
 const authMock = { AuthenticatedUser: { getCombinedApiJwt: mock.fn((..._args: unknown[]): unknown => undefined) } };

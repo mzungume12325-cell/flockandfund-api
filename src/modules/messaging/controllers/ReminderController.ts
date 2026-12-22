@@ -3,7 +3,7 @@ import express from "express";
 import { MessagingBaseController } from "./MessagingBaseController.js";
 import { Permissions } from "../../../shared/helpers/Permissions.js";
 import { RepoManager } from "../../../shared/infrastructure/RepoManager.js";
-import { getMembershipModuleGateway } from "../../../shared/modules/MembershipModuleGateway.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { ReminderEngine } from "../helpers/ReminderEngine.js";
 import { ReminderAdapterRegistry } from "../helpers/ReminderAdapter.js";
 import { TimezoneHelper } from "../helpers/TimezoneHelper.js";
@@ -170,9 +170,9 @@ export class ReminderController extends MessagingBaseController {
 
       const offsets = ReminderEngine.parseOffsets((req.query.offsets as string) || "1440");
       const sendLocalTime = this.normalizeTime((req.query.sendLocalTime as string) || "09:00:00");
-      const tz = (req.query.timeZone as string) || (await getMembershipModuleGateway().loadChurch(au.churchId))?.timeZone || "America/New_York";
+      const tz = TimezoneHelper.usable(req.query.timeZone as string) || (await ChurchClock.zone(au.churchId));
       const now = new Date();
-      const occ = await adapter.getOccurrences(entity, now, new Date(now.getTime() + 14 * 24 * 60 * 60000));
+      const occ = await adapter.getOccurrences(entity, new Date(now.getTime() - 24 * 60 * 60000), new Date(now.getTime() + 14 * 24 * 60 * 60000), tz); // from a day back, as the engine does
       const nextFires = occ
         .flatMap((o) => offsets.map((off) => TimezoneHelper.computeFireAt(o.startLocalDate, sendLocalTime, off, tz)))
         .filter((d) => d.getTime() >= now.getTime())

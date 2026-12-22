@@ -5,6 +5,7 @@ import type express from "express";
 import type { Donation, DonationBatch, FundDonation } from "../../models/index.js";
 import { assertCalledWith, assertObjectContains } from "../../../../__tests__/assertHelpers.js";
 
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../GivingBaseController.js", { exports: { GivingBaseController: class { public repos: unknown; json(obj: unknown, status: number) { return { obj, status }; } } } });
 mock.module("@churchapps/helpers", { exports: { CurrencyHelper: { convertAmount: (amount: number) => amount } } });
 mock.module("../../../../shared/helpers/GatewayService.js", { exports: { GatewayService: {} } });

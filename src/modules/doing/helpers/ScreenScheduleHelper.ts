@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { ScheduleEntry } from "../models/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { RecurrenceHelper } from "./RecurrenceHelper.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,13 +31,7 @@ export class ScreenScheduleHelper {
   }
 
   static validTimeZone(timeZone?: string): string {
-    if (!timeZone) return "America/New_York";
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone });
-      return timeZone;
-    } catch {
-      return "America/New_York";
-    }
+    return ChurchClock.pick(timeZone);
   }
 
   private static zoneFields(instant: number, timeZone: string) {

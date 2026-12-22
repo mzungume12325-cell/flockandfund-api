@@ -14,7 +14,8 @@ mock.module("../../helpers/AssignmentWorkflowHelper.js", { exports: { Assignment
 mock.module("../DoingBaseController.js", { exports: { DoingBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
 const PlanAuth = { canEditMinistry: mock.fn(async () => true), canEditPlan: mock.fn(async () => true) };
 mock.module("../../../../shared/helpers/index.js", { exports: { PlanAuth, Permissions: undefined } });
-const getMembershipModuleGateway = mock.fn();
+const loadChurch = async () => ({ id: "c1", timeZone: "America/Chicago" });
+const getMembershipModuleGateway = mock.fn((): unknown => ({ loadChurch }));
 mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway, getMessagingModuleGateway: undefined } });
 mock.module("../../../../shared/events/InternalEventBus.js", { exports: { InternalEventBus: { publish: mock.fn() } } });
 mock.module("../../helpers/PlanHelper.js", { exports: { PlanHelper: {} } });
@@ -231,7 +232,7 @@ describe("PlanController.getSignupPlans", () => {
       time: { loadByPlanIds: mock.fn(async () => []) }
     };
     loadSetting = mock.fn(async (): Promise<string | null> => null);
-    getMembershipModuleGateway.mock.mockImplementation(() => ({ loadSetting }));
+    getMembershipModuleGateway.mock.mockImplementation(() => ({ loadSetting, loadChurch }));
   });
 
   it("returns every upcoming plan when the setting is off", async () => {

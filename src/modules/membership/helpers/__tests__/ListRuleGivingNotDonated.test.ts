@@ -12,6 +12,7 @@ const donorsByChurch: Record<string, string[]> = {};
 const loadDonorPersonIds = mock.fn(async (churchId: string, _fundId: string | null, _start: Date, _end: Date): Promise<string[]> => donorsByChurch[churchId] || []);
 mock.module("../../../../shared/modules/index.js", {
   exports: {
+    getMembershipModuleGateway: () => ({ loadChurch: async (): Promise<null> => null, loadCampusTimeZone: async (): Promise<null> => null }),
     getAttendanceModuleGateway: () => ({ loadAttendeePersonIds: async (): Promise<string[]> => [] }),
     getGivingModuleGateway: () => ({ loadDonorPersonIds })
   }

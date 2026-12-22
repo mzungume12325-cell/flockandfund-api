@@ -4,7 +4,7 @@ import { describe, it, mock } from "node:test";
 import type { List, ListRuleGroup } from "../../models/index.js";
 import type { Repos } from "../../repositories/index.js";
 
-mock.module("../../../../shared/modules/index.js", { exports: { getAttendanceModuleGateway: mock.fn(), getGivingModuleGateway: mock.fn() } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async (): Promise<null> => null, loadCampusTimeZone: async (): Promise<null> => null }), getAttendanceModuleGateway: mock.fn(), getGivingModuleGateway: mock.fn() } });
 mock.module("../PersonConditionHelper.js", { exports: { PersonConditionHelper: { applyOne: mock.fn(), usesThisMonth: () => false } } });
 mock.module("../../db/index.js", { exports: { getDb: mock.fn() } });
 

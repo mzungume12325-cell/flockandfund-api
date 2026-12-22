@@ -2,6 +2,7 @@
 export interface ReminderOccurrenceInfo {
   startLocalDate: string; // YYYY-MM-DD
   startLocalISO: string; // civil-local ISO, used in the occurrenceKey
+  formerISO?: string; // events only: the ISO this occurrence had before events moved to the church's clock
 }
 
 export interface ReminderRecipient {
@@ -24,7 +25,8 @@ export interface ReminderAdapter<E extends ReminderEntity = ReminderEntity> {
   category: string; // preference category for this entity
   contentType: string; // push deep-link type
   loadEntity(churchId: string, entityId: string): Promise<E | null>;
-  getOccurrences(entity: E, from: Date, to: Date): Promise<ReminderOccurrenceInfo[]>;
+  // timeZone is the church's; events need it (their start is a moment), plans and tasks hold plain dates.
+  getOccurrences(entity: E, from: Date, to: Date, timeZone?: string): Promise<ReminderOccurrenceInfo[]>;
   loadRecipients(churchId: string, entity: E, occLocalISO: string, recipientMode: string): Promise<ReminderRecipient[]>;
   link(entity: E, occLocalISO: string): string;
   renderMessage?(entity: E, occLocalISO: string, custom?: string, recipientMode?: string): string | Promise<string>;

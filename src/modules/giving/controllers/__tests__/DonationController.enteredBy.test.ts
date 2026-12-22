@@ -5,6 +5,7 @@ import type express from "express";
 import type { Donation } from "../../models/index.js";
 import type { DonationController as DonationControllerType } from "../DonationController.js";
 
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../GivingBaseController.js", { exports: { GivingBaseController: class { public repos: unknown; json(obj: unknown, status: number) { return { obj, status }; } } } });
 mock.module("@churchapps/helpers", { exports: { CurrencyHelper: { convertAmount: (amount: number) => amount } } });
 mock.module("../../../../shared/helpers/GatewayService.js", { exports: { GatewayService: {} } });

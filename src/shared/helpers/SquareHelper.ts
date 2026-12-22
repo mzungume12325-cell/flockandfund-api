@@ -5,6 +5,7 @@ import crypto from "crypto";
 import { Donation, DonationBatch, EventLog, FundDonation } from "../../modules/giving/models/index.js";
 import type { Repos } from "../../modules/giving/repositories/Repos.js";
 import type { FundAllocation, GatewayObject, GatewayWebhookData } from "./gateways/IGatewayProvider.js";
+import { GiftDay } from "../../modules/giving/helpers/GiftDay.js";
 
 export interface SquareCustomerInput {
   email?: string;
@@ -330,7 +331,7 @@ export class SquareHelper {
       personId,
       method: "Square",
       methodDetails: eventData.id,
-      donationDate: new Date(eventData.created_at),
+      donationDate: await GiftDay.of(churchId, eventData.created_at),
       notes: eventData.note || ""
     };
 

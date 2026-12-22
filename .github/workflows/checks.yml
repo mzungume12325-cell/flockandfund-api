@@ -1,0 +1,55 @@
+# Type check and unit tests on every push. Railway deploys this branch by itself and does not wait for these, so push to
+# a side branch first and look at the result when a change is risky.
+# The tests run twice: in UTC like the live server, and in Chicago like the churches. A time zone mistake usually only
+# shows up in one of the two.
+name: Checks
+on:
+  push:
+    branches: [flock-and-fund, "check/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        zone: [UTC, America/Chicago]
+    # Some tests read and write a real database; this one is thrown away afterwards.
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: password
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -ppassword --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      TZ: ${{ matrix.zone }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - run: corepack enable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: yarn
+      - run: yarn install --immutable
+      - name: Type check
+        if: matrix.zone == 'UTC'
+        run: yarn exec tsc --noEmit
+      - name: Create the database
+        run: |
+          cp .env.sample .env
+          yarn migrate:up
+      - name: Unit tests
+        run: yarn test

@@ -24,6 +24,7 @@ mock.module("../../../../shared/helpers/NotificationService.js", { exports: { No
 
 const { EventController } = await import("../EventController.js");
 const { EventExceptionController } = await import("../EventExceptionController.js");
+const { InternalEventBus } = await import("../../../../shared/events/InternalEventBus.js");
 type EventController = InstanceType<typeof EventController>;
 type EventExceptionController = InstanceType<typeof EventExceptionController>;
 
@@ -163,6 +164,15 @@ describe("issue 1321: group leaders can delete their group's events", () => {
     const c = wire(new EventExceptionController(), repos, { leaderGroupIds: ["g1"] });
     await c.delete("x1", noReq, res);
     assertCalledWith(repos.eventException.delete, "c1", "x1");
+  });
+
+  it("tells the reminder queue when an occurrence is cancelled or restored", async () => {
+    const heard: unknown[] = [];
+    InternalEventBus.subscribe(async (churchId, event, payload) => { heard.push([churchId, event, payload]); });
+    const c = wire(new EventExceptionController(), makeRepos(), { leaderGroupIds: ["g1"] });
+    await c.save(exceptionReq("e1"), res);
+    await c.delete("x1", noReq, res);
+    assert.deepEqual(heard, Array(2).fill(["c1", "event.exceptionsChanged", { id: "e1" }]));
   });
 
   it("leader of a different group cannot add or remove exceptions", async () => {

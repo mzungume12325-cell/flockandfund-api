@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
 // The service reads B1's giving database and decrypts gateway keys; neither is needed here.
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../../db/index.js", { exports: { getDb: () => { throw new Error("no database in this test"); } } });
 mock.module("@churchapps/apihelper", { exports: { EncryptionHelper: { encrypt: (v: string) => "enc:" + v, decrypt: (v: string) => v.replace(/^enc:/, "") } } });
 mock.module("../../../../corsPolicy.js", { exports: await import("../../../../corsPolicy.js") });

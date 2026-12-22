@@ -160,20 +160,19 @@ export class DonationRepo {
     return result.rows;
   }
 
-  public async findMatchingDonation(churchId: string, amount: number, donationDate: Date, personId?: string | null): Promise<Donation | null> {
-    const startOfDay = new Date(donationDate);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(donationDate);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    const startStr = DateHelper.toMysqlDate(startOfDay);
-    const endStr = DateHelper.toMysqlDate(endOfDay);
+  // For gifts recorded without a gateway id (typed in, or very old). One that has an id was already compared by it, so the
+  // same amount under another id is another gift. days are neighbouring calendar days ("2026-12-31"): any of them matches.
+  public async findMatchingDonation(churchId: string, amount: number, days: string[], personId?: string | null): Promise<Donation | null> {
+    const sorted = [...days].sort();
+    const startStr = sorted[0] + " 00:00:00";
+    const endStr = sorted[sorted.length - 1] + " 23:59:59";
 
     let query = getDb().selectFrom("donations").selectAll()
       .where("churchId", "=", churchId)
       .where("amount", "=", amount)
       .where(sql.ref<string>("donationDate"), ">=", startStr)
-      .where(sql.ref<string>("donationDate"), "<=", endStr);
+      .where(sql.ref<string>("donationDate"), "<=", endStr)
+      .where((eb) => eb.or([eb("transactionId", "is", null), eb("transactionId", "=", "")]));
 
     if (personId) {
       query = query.where("personId", "=", personId);
@@ -222,7 +221,7 @@ export class DonationRepo {
     const sDate = DateHelper.toMysqlDate(startDate);
     const eDate = DateHelper.toMysqlDate(endDate);
     const result = await sql<DonationWeekRow>`
-      SELECT STR_TO_DATE(concat(year(d.donationDate), ' ', week(d.donationDate, 0), ' Sunday'), '%X %V %W') AS week,
+      SELECT DATE_SUB(DATE(d.donationDate), INTERVAL DAYOFWEEK(d.donationDate)-1 DAY) AS week,
         SUM(fd.amount) as totalAmount, f.name as fundName, d.currency AS currency
       FROM donations d
       INNER JOIN fundDonations fd on fd.donationId = d.id
@@ -230,8 +229,8 @@ export class DonationRepo {
       WHERE d.churchId = ${churchId}
         AND (d.status IS NULL OR d.status = 'complete')
         AND d.donationDate BETWEEN ${sDate} AND ${eDate}
-      GROUP BY year(d.donationDate), week(d.donationDate, 0), f.name, d.currency
-      ORDER BY year(d.donationDate), week(d.donationDate, 0), f.name`.execute(getDb());
+      GROUP BY DATE_SUB(DATE(d.donationDate), INTERVAL DAYOFWEEK(d.donationDate)-1 DAY), f.name, d.currency
+      ORDER BY DATE_SUB(DATE(d.donationDate), INTERVAL DAYOFWEEK(d.donationDate)-1 DAY), f.name`.execute(getDb());
     return result.rows;
   }
 

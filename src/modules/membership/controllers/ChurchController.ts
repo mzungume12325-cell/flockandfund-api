@@ -10,6 +10,7 @@ import { Repos } from "../repositories/index.js";
 import { ArrayHelper } from "@churchapps/apihelper";
 import { TransactionalEmailHelper } from "../../../shared/helpers/TransactionalEmailHelper.js";
 import { CurrencyDefaults } from "../../../shared/helpers/CurrencyDefaults.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 
 const churchRegisterValidation = [
   body("name").notEmpty().withMessage("Select a church name"),
@@ -100,7 +101,7 @@ export class ChurchController extends MembershipBaseController {
           const data = await this.repos.church.loadBySubDomain(sub);
           if (data) {
             const church = this.repos.church.convertToModel(data);
-            result = { id: church.id, name: church.name, subDomain: church.subDomain, firstDayOfWeek: church.firstDayOfWeek };
+            result = { id: church.id, name: church.name, subDomain: church.subDomain, firstDayOfWeek: church.firstDayOfWeek, timeZone: await ChurchClock.savedZone(church.id) };
           } else {
             // Fall back to a site subdomain — resolve to its owning church, echoing the queried slug.
             const site = await this.repos.site.loadBySubDomain(sub);
@@ -109,7 +110,7 @@ export class ChurchController extends MembershipBaseController {
               // Archived churches are offline — their sites must not resolve either.
               if (ownerData && !ownerData.archivedDate) {
                 const church = this.repos.church.convertToModel(ownerData);
-                result = { id: church.id, name: church.name, subDomain: sub, siteId: site.id, firstDayOfWeek: church.firstDayOfWeek };
+                result = { id: church.id, name: church.name, subDomain: sub, siteId: site.id, firstDayOfWeek: church.firstDayOfWeek, timeZone: await ChurchClock.savedZone(church.id) };
               }
             }
           }
@@ -117,7 +118,7 @@ export class ChurchController extends MembershipBaseController {
           const data = await this.repos.church.loadById(req.query.id.toString());
           if (data) {
             const church = this.repos.church.convertToModel(data);
-            result = { id: church.id, name: church.name, subDomain: church.subDomain, firstDayOfWeek: church.firstDayOfWeek };
+            result = { id: church.id, name: church.name, subDomain: church.subDomain, firstDayOfWeek: church.firstDayOfWeek, timeZone: await ChurchClock.savedZone(church.id) };
           }
         }
         return this.json(result, 200);

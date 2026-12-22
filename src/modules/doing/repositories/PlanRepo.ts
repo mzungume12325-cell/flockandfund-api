@@ -104,11 +104,12 @@ export class PlanRepo {
     return getDb().selectFrom("plans").selectAll().where("churchId", "=", churchId).where("id", "in", ids).execute();
   }
 
-  public async load7Days(churchId: string) {
+  // today is the church's own day (YYYY-MM-DD): the database's CURDATE() is already tomorrow during an evening service.
+  public async load7Days(churchId: string, today: string) {
     return getDb().selectFrom("plans").selectAll()
       .where("churchId", "=", churchId)
-      .where("serviceDate", ">=", sql<Date>`CURDATE()`)
-      .where("serviceDate", "<=", sql<Date>`CURDATE() + INTERVAL 7 DAY`)
+      .where("serviceDate", ">=", mysqlValue<Date>(today))
+      .where("serviceDate", "<=", sql<Date>`DATE_ADD(${today}, INTERVAL 7 DAY)`)
       .orderBy("serviceDate", "desc")
       .execute();
   }
@@ -131,7 +132,8 @@ export class PlanRepo {
       .executeTakeFirst()) ?? null;
   }
 
-  public async loadSignupPlans(churchId: string) {
+  // today: see load7Days.
+  public async loadSignupPlans(churchId: string, today: string) {
     return getDb().selectFrom("plans as p")
       .innerJoin("positions as pos", (join) =>
         join.onRef("pos.planId", "=", "p.id").onRef("pos.churchId", "=", "p.churchId"))
@@ -144,7 +146,7 @@ export class PlanRepo {
       // Plans whose type was deleted are orphaned; plans that never had a type still show (#1324).
       .where((eb) => eb.or([eb("p.planTypeId", "is", null), eb("pt.id", "is not", null)]))
       .where((eb) => eb.or([eb("p.prepared", "is", null), eb("p.prepared", "=", false)]))
-      .where("p.serviceDate", ">=", sql<Date>`CURDATE()`)
+      .where("p.serviceDate", ">=", mysqlValue<Date>(today))
       .orderBy("p.serviceDate", "asc")
       .execute();
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 import type { Time } from "../../models/index.js";
-mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: mock.fn() } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ id: "c1" }), loadCampusTimeZone: async (): Promise<string | null> => null }) } });
 
 const { SignupDeadlineHelper } = await import("../SignupDeadlineHelper.js");
 
@@ -27,6 +27,10 @@ describe("SignupDeadlineHelper.compute", () => {
 
   it("falls back to 9:00 on the service date in the church's zone when there are no times", () => {
     assert.equal(SignupDeadlineHelper.compute(plan, [], "America/Chicago")?.toISOString(), "2026-10-25T12:00:00.000Z");
+  });
+
+  it("uses Chicago, not New York, when neither the church nor a campus has a zone", async () => {
+    assert.equal((await SignupDeadlineHelper.forPlan("c1", plan, []))?.toISOString(), "2026-10-25T12:00:00.000Z");
   });
 
   it("has no deadline when the hours are blank or zero", () => {

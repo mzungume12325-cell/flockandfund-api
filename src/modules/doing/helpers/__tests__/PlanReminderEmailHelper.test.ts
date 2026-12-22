@@ -14,6 +14,13 @@ mock.module("../../../../shared/helpers/Environment.js", { exports: { Environmen
 const { PlanReminderEmailHelper } = await import("../PlanReminderEmailHelper.js");
 
 describe("PlanReminderEmailHelper.build", () => {
+  it("keeps the answer links working until the church's midnight", async () => {
+    const emails = await PlanReminderEmailHelper.build("c1", "plan1", ["p2"]);
+    const token = /respond\?token=([^"&]+)/.exec(emails.p2.html)![1];
+    const payload = JSON.parse(Buffer.from(decodeURIComponent(token).split(".")[0], "base64url").toString()) as { exp: number };
+    assert.equal(new Date(payload.exp * 1000).toISOString(), "2026-07-02T05:00:00.000Z"); // midnight in Chicago after July 1
+  });
+
   beforeEach(() => {
     for (const fn of [load, loadForReminder, loadChurch, loadPeople]) fn.mock.resetCalls();
     load.mock.mockImplementation(async () => ({ id: "plan1", churchId: "c1", name: "Sunday AM", serviceDate: "2026-07-01", notes: "Wear blue" }));

@@ -90,6 +90,8 @@ export class ConflictHelper {
 
     const futureLimit = new Date(now);
     futureLimit.setFullYear(futureLimit.getFullYear() + 1);
+    // A day of margin: setup before this booking, or teardown after the one before it, can clash too.
+    windowStart = new Date(windowStart.getTime() - 24 * 60 * 60000);
     if (windowEnd < futureLimit) return { windowStart, windowEnd: futureLimit };
     return { windowStart, windowEnd };
   }
@@ -214,7 +216,9 @@ export class ConflictHelper {
     const occurrences = RecurrenceHelper.getOccurrences(
       { start: src.start ?? src.eventStart, end: src.end ?? src.eventEnd, recurrenceRule: src.recurrenceRule ?? src.eventRecurrenceRule, exceptionDates: src.exceptionDates ?? src.eventExceptionDates },
       ctx.windowStart,
-      ctx.windowEnd
+      ctx.windowEnd,
+      200,
+      ctx.timeZone
     );
     const setupMs = (src.setupMinutes || 0) * 60000;
     const teardownMs = (src.teardownMinutes || 0) * 60000;

@@ -178,7 +178,7 @@ export class ScreenManifestHelper {
     };
   }
 
-  // Churches created after the timeZone backfill have none set, so fall back to the campus zone before New York.
+  // Churches created after the timeZone backfill have none set, so fall back to the campus zone before the shared default.
   // FreePlayAdmin reads this too, so the calendar and the TV agree on what a wall-clock time means.
   static async churchTimeZone(churchId: string): Promise<string> {
     const gateway = getMembershipModuleGateway();

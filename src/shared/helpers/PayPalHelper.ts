@@ -4,6 +4,7 @@ import { Donation, DonationBatch, EventLog, FundDonation } from "../../modules/g
 import { Environment } from "./Environment.js";
 import type { Repos } from "../../modules/giving/repositories/Repos.js";
 import type { FundAllocation, GatewayObject, GatewayPerson, GatewaySubscriptionUpdate, GatewayWebhookData } from "./gateways/IGatewayProvider.js";
+import { GiftDay } from "../../modules/giving/helpers/GiftDay.js";
 
 export interface PayPalMoney {
   currency_code?: string;
@@ -393,7 +394,7 @@ export class PayPalHelper {
       methodDetails: eventData.id,
       transactionId: eventData.id || undefined,
       currency: currency ? String(currency).toLowerCase() : undefined,
-      donationDate: new Date(eventData.create_time || Date.now()),
+      donationDate: await GiftDay.of(churchId, eventData.create_time || Date.now()),
       memo: eventData.notes || undefined,
       notes: eventData.custom_id || ""
     };

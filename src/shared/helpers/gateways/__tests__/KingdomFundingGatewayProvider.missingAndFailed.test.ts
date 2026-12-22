@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import crypto from "crypto";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { DateHelper } from "../../DateHelper.js";
 import type { GatewayConfig, ReplayEvent } from "../IGatewayProvider.js";
 import type { Donation, EventLog } from "../../../../modules/giving/models/index.js";
 import { assertObjectContains } from "../../../../__tests__/assertHelpers.js";
 
 // Stub Environment and axios for unit isolation; NMI responses below are recorded shapes from docs.nmi.com.
+mock.module("../../../modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../../Environment.js", { exports: { Environment: { membershipApi: "http://test" } } });
 const axiosMock = { post: mock.fn(), get: mock.fn() };
 mock.module("axios", { exports: { default: axiosMock } });
@@ -139,7 +141,7 @@ describe("KingdomFundingGatewayProvider import missing gifts (NMI Query API)", (
     assertObjectContains(repos.eventLog.save.mock.calls[0].arguments[0], { churchId: "CHU1", provider: "kingdomfunding", providerId: "9001" });
     const saved = repos.donation.save.mock.calls[0].arguments[0];
     assertObjectContains(saved, { churchId: "CHU1", personId: "PER1", transactionId: "9001", amount: 50, status: "complete", method: "Card" });
-    assert.equal(saved.donationDate?.toISOString(), "2026-12-05T14:30:00.000Z");
+    assert.equal(DateHelper.toMysqlDateOnly(saved.donationDate), "2026-12-05");
     assert.deepEqual(repos.donation.save.mock.calls[0].arguments[1], [{ churchId: "CHU1", fundId: "GENERAL", amount: 50 }]);
   });
 
@@ -248,7 +250,7 @@ describe("KingdomFundingGatewayProvider failed recurring gifts", () => {
     await provider.logDonation(config, "CHU1", result.eventData, repos as never, "failed");
     const saved = repos.donation.save.mock.calls[0].arguments[0];
     assertObjectContains(saved, { personId: "PER1", transactionId: "7001", amount: 25, status: "failed" });
-    assert.equal(saved.donationDate?.toISOString(), "2026-12-07T11:00:00.000Z");
+    assert.equal(DateHelper.toMysqlDateOnly(saved.donationDate), "2026-12-07");
     assert.deepEqual(repos.donation.save.mock.calls[0].arguments[1], [{ churchId: "CHU1", fundId: "MISSIONS", amount: 25 }]);
   });
 

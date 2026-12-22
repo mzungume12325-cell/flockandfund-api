@@ -9,6 +9,8 @@ const UserHelper = { replaceDomainAdminPermissions: mock.fn(async (..._args: unk
 const PersonHelper = { claim: mock.fn(async (au: { email?: string } | null) => (au?.email ? { userChurch: { churchId: "c1", personId: "p1" } } : undefined)) };
 const ChurchHelper = { selectSubDomain: mock.fn(async () => "newchurch") };
 const AuthenticatedUser = { login: mock.fn(async (churches: LoginUserChurch[], user: User) => ({ user, userChurches: churches })) };
+const zoneGateway = { loadChurch: async (): Promise<{ timeZone?: string } | null> => null, loadCampusTimeZone: async (): Promise<string | null> => null };
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => zoneGateway } });
 mock.module("../MembershipBaseController.js", { exports: { MembershipBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
 mock.module("../../helpers/index.js", {
   exports: {
@@ -330,7 +332,20 @@ describe("ChurchController.lookup", () => {
     const result = (await controller.getBySubDomain(asRequest<RegistrationRequest>({ query: { id: "c1" } }), res)) as JsonResult;
     assert.equal(result.status, 200);
     // The lookup also returns firstDayOfWeek, undefined for this church; toEqual ignored undefined properties.
-    assert.deepEqual(result.obj, { id: "c1", name: "Test Church", subDomain: "testchurch", firstDayOfWeek: undefined });
+    assert.deepEqual(result.obj, { id: "c1", name: "Test Church", subDomain: "testchurch", firstDayOfWeek: undefined, timeZone: undefined }); // none saved: the site must not present a guess as the church's
+  });
+
+  it("gives a time zone for every way of looking a church up: its own, else its campus's", async () => {
+    const zoneOf = async (opts: ChurchControllerOpts, query: Record<string, string>) => {
+      const { controller } = churchController(opts);
+      return ((await controller.getBySubDomain(asRequest<RegistrationRequest>({ query }), res)) as { obj: { timeZone?: string } }).obj.timeZone;
+    };
+    const church = { id: "c1", name: "Test Church", subDomain: "testchurch" };
+    const everyWay = async () => [await zoneOf({}, { id: "c1" }), await zoneOf({ subDomainChurch: church }, { subDomain: "testchurch" }), await zoneOf({ site: { id: "s1", churchId: "c1" } }, { subDomain: "camp" })];
+    zoneGateway.loadCampusTimeZone = async () => "America/Denver";
+    assert.deepEqual(await everyWay(), ["America/Denver", "America/Denver", "America/Denver"]);
+    zoneGateway.loadChurch = async () => ({ timeZone: "America/New_York" });
+    assert.deepEqual(await everyWay(), ["America/New_York", "America/New_York", "America/New_York"]);
   });
 });
 

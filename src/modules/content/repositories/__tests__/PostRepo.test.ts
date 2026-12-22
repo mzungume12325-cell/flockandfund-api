@@ -89,7 +89,9 @@ describe("PostRepo published queries", () => {
     await new PostRepo().loadPublished("c1", { category: "News", tag: "worship", limit: 10, offset: 20 });
     const wheres = whereCalls(calls);
     assert.equal(wheres.some((c) => c.args[0] === "category" && c.args[2] === "News"), true);
-    assert.equal(wheres.some((c) => c.args[0] === "tags" && c.args[1] === "like" && c.args[2] === "%worship%"), true);
+    // The tag is matched whole with a REGEXP, so it arrives as one raw SQL condition instead of column, operator, value.
+    const tagFilter = wheres.map((c) => c.args[0] as { toOperationNode?: () => unknown }).find((a) => typeof a?.toOperationNode === "function");
+    assert.ok(JSON.stringify(tagFilter?.toOperationNode?.()).includes(JSON.stringify(PostRepo.tagPattern("worship")).slice(1, -1)));
     assert.equal(firstArg(calls, "limit"), 10);
     assert.equal(firstArg(calls, "offset"), 20);
   });

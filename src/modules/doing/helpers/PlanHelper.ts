@@ -5,6 +5,8 @@ import { NotificationService } from "../../../shared/helpers/NotificationService
 import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
 import { Plan, PlanItem, Position, Assignment, BlockoutDate, SchedulingPreference, Time } from "../models/index.js";
 import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
+import { DateHelper } from "../../../shared/helpers/DateHelper.js";
 
 interface TeamCandidates {
   positionId: string;
@@ -23,6 +25,7 @@ export interface AutofillContext {
   monthServeCounts?: { personId: string; count: number }[];
   householdPeople?: { id: string; householdId: string }[];
   times?: Time[];
+  timeZone?: string;
 }
 
 interface NeededPosition {
@@ -115,7 +118,7 @@ export class PlanHelper {
       otherHouseholdMembers(personId).some((m) =>
         busyToday.has(m) && (prefs.get(personId)?.householdScheduling === "together" || prefs.get(m)?.householdScheduling === "together")) ? 1 : 0;
 
-    const prefMatchTier = (personId: string) => (this.matchesPreferredTime(prefs.get(personId)?.preferredTimes, ctx.times || []) === false ? 0 : 1);
+    const prefMatchTier = (personId: string) => (this.matchesPreferredTime(prefs.get(personId)?.preferredTimes, ctx.times || [], ctx.timeZone) === false ? 0 : 1);
 
     const result: Assignment[] = [];
     neededPositions.forEach((n) => {
@@ -148,7 +151,9 @@ export class PlanHelper {
     const plan = (await repos.plan.load(churchId, position.planId)) as Plan;
     if (!plan?.autoReplaceOnDecline) return [];
     const serviceDate = plan.serviceDate ? new Date(plan.serviceDate) : null;
-    if (!serviceDate || serviceDate < new Date(new Date().setHours(0, 0, 0, 0))) return [];
+    if (!serviceDate) return [];
+    const timeZone = await ChurchClock.zone(churchId);
+    if ((DateHelper.toMysqlDateOnly(plan.serviceDate) || "") < ChurchClock.day(timeZone)) return [];
 
     const gateway = getMembershipModuleGateway();
     const memberIds = await gateway.loadGroupMemberPersonIds(churchId, position.groupId);
@@ -179,7 +184,8 @@ export class PlanHelper {
       preferences,
       monthServeCounts,
       householdPeople,
-      times
+      times,
+      timeZone
     });
 
     for (const a of created) {
@@ -272,7 +278,8 @@ export class PlanHelper {
 
   // true = a preferred time matches this plan, false = preference set but no match,
   // null = no preference (or no times to compare) — ranks the same as a match.
-  static matchesPreferredTime(preferredTimes: string | undefined, times: Time[]): boolean | null {
+  // People write times on the church's clock, so timeZone says how to read startTime (without it, the server's own).
+  static matchesPreferredTime(preferredTimes: string | undefined, times: Time[], timeZone?: string): boolean | null {
     const tokens = (preferredTimes || "").split(",").map((t) => t.trim().toLowerCase()).filter((t) => t.length > 0);
     if (tokens.length === 0 || times.length === 0) return null;
     const candidates: string[] = [];
@@ -280,9 +287,10 @@ export class PlanHelper {
       if (t.displayName) candidates.push(t.displayName.toLowerCase());
       if (t.startTime) {
         const d = new Date(t.startTime);
-        const h24 = d.getHours();
+        const wall = timeZone ? ChurchClock.toWall(timeZone, d) : null;
+        const h24 = wall ? wall.getUTCHours() : d.getHours();
         const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-        const mm = d.getMinutes().toString().padStart(2, "0");
+        const mm = (wall ? wall.getUTCMinutes() : d.getMinutes()).toString().padStart(2, "0");
         const ampm = h24 < 12 ? "am" : "pm";
         candidates.push(`${h12}:${mm}`, `${h12}:${mm} ${ampm}`, `${h12}:${mm}${ampm}`, `${h24.toString().padStart(2, "0")}:${mm}`);
       }

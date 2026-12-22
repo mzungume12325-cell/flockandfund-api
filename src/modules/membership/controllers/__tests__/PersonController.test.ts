@@ -5,6 +5,7 @@ import type express from "express";
 import type { ContactInfo, Name, Person } from "../../models/index.js";
 import { assertCalledWith, assertCalledWithMatching, assertObjectContains } from "../../../../__tests__/assertHelpers.js";
 
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async (): Promise<null> => null, loadCampusTimeZone: async (): Promise<null> => null }) } });
 mock.module("../MembershipBaseController.js", { exports: { MembershipBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
 let sendTransactional = mock.fn((..._args: unknown[]): unknown => undefined);
 const throttleAllow = mock.fn(async (..._args: unknown[]) => true);

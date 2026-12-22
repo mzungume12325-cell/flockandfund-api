@@ -150,20 +150,21 @@ describe("ConflictHelper booking windows", () => {
 });
 
 describe("ConflictHelper.computeWindow", () => {
+  const DAY = 24 * 60 * 60000; // the margin for setup and teardown
   it("defaults to now..now+1yr when no anchor is given", () => {
     const before = Date.now();
     const { windowStart, windowEnd } = ConflictHelper.computeWindow();
     const after = Date.now();
-    assert.ok(windowStart.getTime() >= before);
-    assert.ok(windowStart.getTime() <= after);
-    assert.equal(windowEnd.getFullYear(), windowStart.getFullYear() + 1);
+    assert.ok(windowStart.getTime() + DAY >= before);
+    assert.ok(windowStart.getTime() + DAY <= after);
+    assert.equal(windowEnd.getFullYear(), new Date(windowStart.getTime() + DAY).getFullYear() + 1);
   });
 
   it("caps an old anchor to one month ago and keeps the window at least a year out", () => {
     const { windowStart, windowEnd } = ConflictHelper.computeWindow(d("2000-01-01T00:00:00"));
     const oneMonthAgo = new Date();
     oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-    assert.ok(Math.abs(windowStart.getTime() - oneMonthAgo.getTime()) < 5000);
+    assert.ok(Math.abs(windowStart.getTime() + DAY - oneMonthAgo.getTime()) < 5000);
     const futureLimit = new Date();
     futureLimit.setFullYear(futureLimit.getFullYear() + 1);
     assert.ok(windowEnd.getTime() >= futureLimit.getTime() - 5000);
@@ -172,7 +173,7 @@ describe("ConflictHelper.computeWindow", () => {
   it("anchors the window to a far-future start (>1yr out)", () => {
     const anchor = d("2030-01-01T00:00:00");
     const { windowStart, windowEnd } = ConflictHelper.computeWindow(anchor);
-    assert.equal(windowStart.getTime(), anchor.getTime());
+    assert.equal(windowStart.getTime() + DAY, anchor.getTime());
     assert.equal(windowEnd.getFullYear(), anchor.getFullYear() + 1);
   });
 
@@ -180,8 +181,8 @@ describe("ConflictHelper.computeWindow", () => {
     const before = Date.now();
     const { windowStart } = ConflictHelper.computeWindow("not-a-date");
     const after = Date.now();
-    assert.ok(windowStart.getTime() >= before);
-    assert.ok(windowStart.getTime() <= after);
+    assert.ok(windowStart.getTime() + DAY >= before);
+    assert.ok(windowStart.getTime() + DAY <= after);
   });
 });
 
@@ -256,4 +257,14 @@ describe("ConflictHelper deleted occurrences", () => {
     const ctx = baseContext({ roomBookings: [], resourceBookings: [{ ...daily, roomId: undefined, resourceId: "res1", quantity: 2, eventExceptionDates: [d("2026-07-10T18:00:00")] }] });
     assert.equal(ConflictHelper.findConflicts(proposed({ roomIds: [], resources: [{ resourceId: "res1", quantity: 1 }] }), ctx).length, 0);
   });
+});
+
+describe("ConflictHelper around the edges of a booking", () => {
+  // The hall is used Wednesdays 6-9 PM in Chicago; January 5, 2028 is the last one.
+  const hall = { id: "b1", eventId: "e2", roomId: "room1", eventTitle: "Midweek", eventStart: d("2027-12-02T00:00:00Z"), eventEnd: d("2027-12-02T03:00:00Z"), eventRecurrenceRule: "FREQ=WEEKLY;BYDAY=WE;UNTIL=20280105T235959Z" };
+  const check = (booking: object, start: string, end: string, extra: Partial<ProposedBooking> = {}) => ConflictHelper.findConflicts(proposed({ start: d(start), end: d(end), ...extra }), baseContext({ ...ConflictHelper.computeWindow(d(start)), timeZone: "America/Chicago", roomBookings: [{ ...hall, ...booking }] })).length;
+  it("sees one already under way", () => assert.equal(check({}, "2028-01-06T01:00:00Z", "2028-01-06T02:00:00Z"), 1));
+  it("counts the earlier booking's teardown", () => assert.equal(check({ teardownMinutes: 60 }, "2028-01-06T03:15:00Z", "2028-01-06T04:00:00Z"), 1));
+  it("counts the new booking's setup", () => assert.equal(check({}, "2028-01-06T03:15:00Z", "2028-01-06T04:00:00Z", { setupMinutes: 30 }), 1));
+  it("leaves a booking that starts after everything is cleared", () => assert.equal(check({ teardownMinutes: 10 }, "2028-01-06T03:15:00Z", "2028-01-06T04:00:00Z"), 0));
 });

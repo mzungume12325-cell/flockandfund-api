@@ -7,7 +7,7 @@ import type { List, ListRuleGroup } from "../../models/index.js";
 const getPeopleIds = mock.fn(async (): Promise<string[]> => ["p1"]);
 const evaluate = mock.fn(async (): Promise<string[]> => ["p1"]);
 mock.module("../MembershipBaseController.js", { exports: { MembershipBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
-mock.module("../../../../shared/modules/index.js", { exports: { getAttendanceModuleGateway: mock.fn(), getGivingModuleGateway: mock.fn() } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async (): Promise<null> => null, loadCampusTimeZone: async (): Promise<null> => null }), getAttendanceModuleGateway: mock.fn(), getGivingModuleGateway: mock.fn() } });
 mock.module("../../helpers/PersonConditionHelper.js", { exports: { PersonConditionHelper: { applyOne: mock.fn(), usesThisMonth: () => false } } });
 mock.module("../../db/index.js", { exports: { getDb: mock.fn() } });
 mock.module("@churchapps/apihelper", { exports: { UniqueIdHelper: { shortId: () => "generated" } } });

@@ -5,6 +5,7 @@ import type { Donation } from "../../../../modules/giving/models/index.js";
 import { assertCalledWith, assertObjectContains, objectContains } from "../../../../__tests__/assertHelpers.js";
 
 // Stub Environment for unit isolation.
+mock.module("../../../modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../../Environment.js", { exports: { Environment: { membershipApi: "http://test" } } });
 
 const { KingdomFundingGatewayProvider } = await import("../KingdomFundingGatewayProvider.js");

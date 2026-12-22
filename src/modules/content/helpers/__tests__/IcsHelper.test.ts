@@ -27,12 +27,24 @@ describe("IcsHelper.parseEvents", () => {
     assert.equal(result[0].start.getTime(), Date.UTC(2026, 6, 10, 18, 0, 0));
   });
 
-  it("parses all-day events and defaults the end to the next day", () => {
+  it("parses all-day events and ends them at 23:59 the same day", () => {
     const ics = wrap("BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20260704\r\nSUMMARY:Independence Day\r\nEND:VEVENT\r\n");
     const result = IcsHelper.parseEvents(ics);
     assert.equal(result[0].allDay, true);
     assert.deepEqual(result[0].start, new Date(2026, 6, 4));
-    assert.deepEqual(result[0].end, new Date(2026, 6, 5));
+    assert.deepEqual(result[0].end, new Date(2026, 6, 4, 23, 59));
+  });
+
+  it("ends an evening series on the church's day, not the next day in UTC", () => {
+    const ics = wrap("BEGIN:VEVENT\r\nDTSTART;TZID=America/Chicago:20260601T200000\r\nDTEND;TZID=America/Chicago:20260601T210000\r\nRRULE:FREQ=DAILY;UNTIL=20260613T010000Z\r\nSUMMARY:VBS\r\nEND:VEVENT\r\n");
+    assert.equal(IcsHelper.parseEvents(ics, "America/Chicago")[0].recurrenceRule, "FREQ=DAILY;UNTIL=20260612T235959Z");
+  });
+
+  it("keeps the last day of an all-day series", () => {
+    for (const until of ["20260612", "20260612T000000Z"]) {
+      const ics = wrap("BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20260608\r\nRRULE:FREQ=DAILY;UNTIL=" + until + "\r\nSUMMARY:Camp\r\nEND:VEVENT\r\n");
+      assert.equal(IcsHelper.parseEvents(ics, "America/Chicago")[0].recurrenceRule, "FREQ=DAILY;UNTIL=20260612T235959Z");
+    }
   });
 
   it("passes the RRULE through verbatim", () => {

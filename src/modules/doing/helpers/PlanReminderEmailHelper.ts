@@ -3,6 +3,8 @@ import { Environment } from "../../../shared/helpers/Environment.js";
 import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
 import { ReminderTokenHelper } from "./ReminderTokenHelper.js";
 import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
+import { DateHelper } from "../../../shared/helpers/DateHelper.js";
 import { Repos } from "../repositories/index.js";
 
 // Row shape of AssignmentRepo.loadForReminder.
@@ -29,6 +31,7 @@ export class PlanReminderEmailHelper {
     const planUrl = AppUrlHelper.b1AppUrl(subDomain) + `/mobile/plans/${plan.id}`;
     const dateStr = new Date(plan.serviceDate).toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
+    const zone = await ChurchClock.zone(churchId);
     const wanted = new Set(personIds);
     const assignments = (await repos.assignment.loadForReminder(churchId, planId)) as ReminderAssignmentRow[];
     const byPerson = new Map<string, { positions: Set<string>; unconfirmedId: string | null }>();
@@ -55,7 +58,8 @@ export class PlanReminderEmailHelper {
         planUrl,
         unconfirmedId: g.unconfirmedId,
         churchId,
-        serviceDate: plan.serviceDate
+        serviceDate: plan.serviceDate,
+        zone
       });
       out[personId] = { subject: `Serving Reminder: ${plan.name}`, html };
     }
@@ -65,7 +69,7 @@ export class PlanReminderEmailHelper {
   private static buildEmailHtml(o: {
     firstName: string; planName: string; dateStr: string; positions: string;
     notes?: string; customMessage?: string; planUrl: string;
-    unconfirmedId: string | null; churchId: string; serviceDate: Date | string;
+    unconfirmedId: string | null; churchId: string; serviceDate: Date | string; zone: string;
   }): string {
     const parts: string[] = [];
     parts.push("<h2>Serving Reminder</h2>");
@@ -76,8 +80,8 @@ export class PlanReminderEmailHelper {
     if (o.notes) parts.push(`<p><em>${esc(o.notes)}</em></p>`);
 
     if (o.unconfirmedId && Environment.jwtSecret) {
-      // Token expires the day after the service — valid for the whole reminder window.
-      const exp = new Date(o.serviceDate); exp.setDate(exp.getDate() + 1);
+      // The links work until the church's midnight at the end of the service day.
+      const exp = ChurchClock.instant(o.zone, ChurchClock.addDays(DateHelper.toMysqlDateOnly(o.serviceDate)!, 1));
       const url = (action: "accept" | "decline") =>
         `${Environment.doingApi}/assignments/public/respond?token=${ReminderTokenHelper.create(o.unconfirmedId as string, o.churchId, action, exp)}`;
       parts.push(

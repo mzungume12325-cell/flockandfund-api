@@ -12,6 +12,7 @@ import { Environment } from "../../../shared/helpers/Environment.js";
 import { AnonymousRateLimiter } from "../helpers/AnonymousRateLimiter.js";
 import { CaptchaPass } from "../../../shared/helpers/CaptchaPass.js";
 import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { CurrencyHelper } from "@churchapps/apihelper";
 
 interface RegisterMemberInput { personId?: string; firstName: string; lastName: string; registrationTypeId?: string }
@@ -210,7 +211,7 @@ export class RegistrationController extends ContentBaseController {
           await this.insertMembers(churchId, registration.id, members, typeMap, true);
           try {
             const church = await getMembershipModuleGateway().loadChurch(churchId);
-            await RegistrationHelper.sendConfirmationEmail(email, church?.name || "Church", event, registration, members, church?.timeZone);
+            await RegistrationHelper.sendConfirmationEmail(email, church?.name || "Church", event, registration, members, await ChurchClock.zone(churchId));
           } catch (e) { console.error("Failed to send waitlist email", e); }
           return redact({ ...registration, members, status: "waitlisted" });
         }
@@ -261,7 +262,7 @@ export class RegistrationController extends ContentBaseController {
 
       try {
         const church = await getMembershipModuleGateway().loadChurch(churchId);
-        await RegistrationHelper.sendConfirmationEmail(email, church?.name || "Church", event, registration, memberResult.members, church?.timeZone);
+        await RegistrationHelper.sendConfirmationEmail(email, church?.name || "Church", event, registration, memberResult.members, await ChurchClock.zone(churchId));
       } catch (e) {
         console.error("Failed to send registration confirmation email", e);
       }
@@ -453,6 +454,7 @@ export class RegistrationController extends ContentBaseController {
       if (owing.length === 0) return { sent: 0 };
 
       const church = await getMembershipModuleGateway().loadChurch(au.churchId);
+      const timeZone = await ChurchClock.zone(au.churchId);
       const payUrl = this.payUrl(church);
       const currency = await this.churchCurrency(au.churchId);
       const money = (n: number) => CurrencyHelper.formatCurrencyWithLocale(n, currency);
@@ -463,7 +465,7 @@ export class RegistrationController extends ContentBaseController {
           if (!person?.email) continue;
           const total = RegistrationPricingHelper.num(reg.totalAmount);
           const paid = RegistrationPricingHelper.num(reg.amountPaid);
-          await RegistrationHelper.sendBalanceReminderEmail(person.email, church?.name || "Church", event, { total: money(total), paid: money(paid), balance: money(RegistrationPaymentHelper.balanceDue(reg)) }, payUrl, church?.timeZone);
+          await RegistrationHelper.sendBalanceReminderEmail(person.email, church?.name || "Church", event, { total: money(total), paid: money(paid), balance: money(RegistrationPaymentHelper.balanceDue(reg)) }, payUrl, timeZone);
           sent++;
         } catch (e) {
           console.error("Failed to send balance reminder email", e);

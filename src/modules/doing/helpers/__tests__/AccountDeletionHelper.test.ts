@@ -21,6 +21,7 @@ mock.module("../../../../shared/modules/index.js", {
       loadSetting: (...a: unknown[]) => loadSetting(...a),
       loadGroup: (...a: unknown[]) => loadGroup(...a),
       loadPerson: (...a: unknown[]) => loadPerson(...a),
+      loadChurch: async () => ({ id: "c1", timeZone: "America/Chicago" }),
       loadGroupMemberPersonIds: (...a: unknown[]) => loadGroupMemberPersonIds(...a),
       anonymizePerson: (...a: unknown[]) => { callOrder.push("anonymizePerson"); return anonymizePerson(...a); }
     })
@@ -37,7 +38,8 @@ const au = { churchId: "c1", personId: "p1", firstName: "Donald", lastName: "Cla
 
 function daysAgo(n: number) {
   const d = new Date();
-  d.setDate(d.getDate() - n);
+  // A minute more, so the code under test may read the clock a moment earlier; UTC days, so a clock change can't shorten one.
+  d.setTime(d.getTime() - n * 86400000 - 60000);
   return d;
 }
 
@@ -96,6 +98,14 @@ describe("AccountDeletionHelper.prepareRequest", () => {
     assert.equal(task.assignedToLabel, "Staff");
     assert.ok(task.title.includes("Donald Clark"));
     assert.ok(task.dueDate instanceof Date);
+  });
+
+  it("is due 28 days from the church's day, not the server's, when asked in the evening", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-23T01:00:00Z") }); // Tue Dec 22, 7 PM in Chicago
+    loadSetting.mock.mockImplementation(async () => "g9");
+    const task: Task = {};
+    await AccountDeletionHelper.prepareRequest(au, task);
+    assert.equal(new Date(task.dueDate).toISOString(), "2027-01-19T18:00:00.000Z");
   });
 });
 

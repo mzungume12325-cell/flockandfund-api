@@ -56,6 +56,7 @@ export interface StripeEventObject extends GatewayWebhookData {
   subscription?: string;
   description?: string;
   billing_reason?: string;
+  period_end?: number;
   failure_message?: string;
   outcome?: { seller_message?: string };
   metadata?: { funds?: string; memo?: string; notes?: string };

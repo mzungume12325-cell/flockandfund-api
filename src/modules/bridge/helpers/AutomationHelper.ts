@@ -4,7 +4,7 @@ import { RepoManager } from "../../../shared/infrastructure/RepoManager.js";
 import { KyselyPool } from "../../../shared/infrastructure/KyselyPool.js";
 import { CalendarHelper } from "../../content/helpers/CalendarHelper.js";
 import { RecurrenceHelper } from "../../content/helpers/RecurrenceHelper.js";
-import { HolidayHelper } from "../../content/helpers/HolidayHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
 import type { Repos as MembershipRepos } from "../../membership/repositories/index.js";
 import type { Repos as ContentRepos } from "../../content/repositories/index.js";
@@ -29,36 +29,37 @@ export class AutomationHelper {
 
   // Midnight job: for groups with attendanceReminders on, if a group event
   // occurred yesterday but no attendance session was recorded, nudge the leaders.
-  public static async remindGroupAttendance(): Promise<number> {
+  // "Yesterday" is the church's last finished day. The job runs at 05:00 UTC, 11 PM or midnight in Chicago depending on
+  // the season, so a day in its last four hours counts as finished: each day is checked once, across clock changes too.
+  public static async remindGroupAttendance(now: Date = new Date()): Promise<number> {
     const membershipRepos = await RepoManager.getRepos<MembershipRepos>("membership");
     const contentRepos = await RepoManager.getRepos<ContentRepos>("content");
     const attendanceDb = KyselyPool.getDb<AttendanceDatabase>("attendance");
 
-    const dayStart = new Date();
-    dayStart.setHours(0, 0, 0, 0);
-    dayStart.setDate(dayStart.getDate() - 1);
-    const dayEnd = new Date(dayStart);
-    dayEnd.setDate(dayEnd.getDate() + 1);
-
     const groups = await membershipRepos.group.loadAttendanceReminderGroups();
     const notifications: Notification[] = [];
+    const zones = new Map<string, string>();
 
     for (const group of groups) {
       try {
+        if (!zones.has(group.churchId)) zones.set(group.churchId, await ChurchClock.zone(group.churchId));
+        const zone = zones.get(group.churchId);
+        const day = ChurchClock.addDays(ChurchClock.day(zone, new Date(now.getTime() + 4 * 60 * 60 * 1000)), -1);
+        const nextDay = ChurchClock.addDays(day, 1);
+        const dayStart = ChurchClock.instant(zone, day);
+        const dayEnd = ChurchClock.instant(zone, nextDay);
         const events = (await contentRepos.event.loadForGroup(group.churchId, group.id)) as ScheduledEvent[];
         if (!events?.length) continue;
         await CalendarHelper.addExceptionDates(events, contentRepos);
-        const metYesterday = events.some((ev) => {
-          const exceptions = (ev.exceptionDates || []).map((d: Date | string) => HolidayHelper.toKey(new Date(d)));
-          return RecurrenceHelper.getOccurrences(ev, dayStart, dayEnd, 5).some((o) => !exceptions.includes(HolidayHelper.toKey(o.start)));
-        });
+        // A meeting belongs to the day it starts on; one that runs past midnight must not be asked about twice.
+        const metYesterday = events.some((ev) => RecurrenceHelper.getOccurrences(ev, dayStart, dayEnd, 5, zone).some((o) => o.start >= dayStart && o.start < dayEnd));
         if (!metYesterday) continue;
 
         const sessions = await attendanceDb.selectFrom("sessions").select("id")
           .where("churchId", "=", group.churchId)
           .where("groupId", "=", group.id)
-          .where("sessionDate", ">=", dayStart)
-          .where("sessionDate", "<", dayEnd)
+          .where("sessionDate", ">=", ChurchClock.asDate(day))
+          .where("sessionDate", "<", ChurchClock.asDate(nextDay))
           .execute();
         if (sessions.length > 0) continue;
 
@@ -67,7 +68,7 @@ export class AutomationHelper {
         if (!leaderIds.length) continue;
 
         const subDomain = await this.getSubDomain(group.churchId);
-        const dateStr = dayStart.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+        const dateStr = ChurchClock.asDate(day).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
         for (const personId of leaderIds) {
           notifications.push({
             churchId: group.churchId,

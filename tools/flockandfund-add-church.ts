@@ -3,7 +3,7 @@
 // church's first admin. An owner with no login yet gets one with an unusable password: they set their own with
 // "Forgot password" on the staff site, so no password ever passes through this tool or its logs.
 // Safe to run twice. If the church already exists, the owner is added to its Domain Admins and All Members instead.
-// Run: CHURCH_NAME=... CHURCH_CITY=... CHURCH_STATE=IL OWNER_EMAIL=... OWNER_FIRST=... [OWNER_LAST=...] npx tsx tools/flockandfund-add-church.ts
+// Run: CHURCH_NAME=... CHURCH_CITY=... CHURCH_STATE=IL OWNER_EMAIL=... OWNER_FIRST=... [OWNER_LAST=...] [CHURCH_TIMEZONE=America/Chicago] npx tsx tools/flockandfund-add-church.ts
 // Needs only MEMBERSHIP_CONNECTION_STRING. Inside Railway, run it as a one-off service (see docs/ios-release.md, "Hosting").
 import "reflect-metadata";
 import crypto from "crypto";
@@ -14,7 +14,9 @@ import { RepoManager } from "../src/shared/infrastructure/index.js";
 import type { Repos } from "../src/modules/membership/repositories/index.js";
 import { ChurchHelper } from "../src/modules/membership/helpers/ChurchHelper.js";
 import { RoleHelper } from "../src/modules/membership/helpers/RoleHelper.js";
+import { ChurchClock } from "../src/shared/helpers/ChurchClock.js";
 import { CurrencyDefaults } from "../src/shared/helpers/CurrencyDefaults.js";
+import { TimezoneHelper } from "../src/modules/messaging/helpers/TimezoneHelper.js";
 
 function need(name: string): string {
   const v = (process.env[name] || "").trim();
@@ -30,6 +32,10 @@ async function main() {
   const email = need("OWNER_EMAIL").toLowerCase();
   const firstName = need("OWNER_FIRST");
   const lastName = (process.env.OWNER_LAST || "").trim();
+
+  // Everything filed by calendar day (gifts, check-in, plans) reads this; new churches used to be saved without one.
+  const timeZone = TimezoneHelper.usable(process.env.CHURCH_TIMEZONE?.trim() || ChurchClock.DEFAULT_ZONE);
+  if (!timeZone) throw new Error("CHURCH_TIMEZONE is not a time zone name. Use one like America/Chicago.");
 
   await Environment.initializeDatabaseConnections({} as never);
   const repos = await RepoManager.getRepos<Repos>("membership");
@@ -59,12 +65,12 @@ async function main() {
   }
 
   const subDomain = await ChurchHelper.selectSubDomain(name);
-  const church = await repos.church.save({ name, city, state, country, subDomain } as never);
+  const church = await repos.church.save({ name, city, state, country, subDomain, timeZone } as never);
   await repos.church.setEmailApproved(church.id, true);
   await new RoleHelper(church.id, user.id).init();
   const currency = CurrencyDefaults.currencyForCountry(country);
   if (currency) await repos.setting.save({ churchId: church.id, keyName: "currency", value: currency, public: true } as never);
-  console.log(`Added ${name}: id ${church.id}, subdomain ${subDomain}.`);
+  console.log(`Added ${name}: id ${church.id}, subdomain ${subDomain}, time zone ${timeZone}.`);
 }
 
 main()

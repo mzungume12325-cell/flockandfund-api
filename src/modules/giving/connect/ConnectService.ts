@@ -1,5 +1,7 @@
 import type Stripe from "stripe";
 import { EncryptionHelper } from "@churchapps/apihelper";
+import { sql } from "kysely";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { getDb } from "../db/index.js";
 import type { Gateway } from "../models/index.js";
 import type { GatewayRepo } from "../repositories/GatewayRepo.js";
@@ -59,23 +61,24 @@ export const PAYOUT_COMPONENTS: Stripe.AccountSessionCreateParams.Components = {
   payouts_list: { enabled: true }
 };
 
-const firstOfMonthUtc = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+// Gifts are filed on the church's calendar day, so the month is counted on the church's calendar too.
+const firstOfMonth = async (churchId: string, at: Date | string) => (typeof at === "string" ? at : ChurchClock.day(await ChurchClock.zone(churchId), at)).slice(0, 7) + "-01";
 
 export class ConnectService {
-  /** The church's online giving so far this calendar month (UTC), in cents: what sets the fee band. */
-  static async monthToDateCents(churchId: string, now = new Date()): Promise<number> {
+  /** The church's online giving so far this calendar month (the church's), in cents: what sets the fee band. */
+  static async monthToDateCents(churchId: string, at: Date | string = new Date()): Promise<number> {
     const rows = await getDb().selectFrom("donations").select(["amount", "status"])
-      .where("churchId", "=", churchId).where("donationDate", ">=", firstOfMonthUtc(now))
+      .where("churchId", "=", churchId).where(sql.ref<string>("donationDate"), ">=", await firstOfMonth(churchId, at))
       .where("transactionId", "is not", null).where("transactionId", "<>", "").execute();
     let cents = 0;
     for (const r of rows) if (r.status !== "failed" && r.status !== "refunded") cents += Math.round(Number(r.amount || 0) * 100);
     return Math.max(0, cents);
   }
 
-  /** Our fee, in cents, on a gift about to be charged, card or bank. */
-  static async feeCents(churchId: string, chargeCents: number, method: PaymentMethodKind, now = new Date()): Promise<number> {
+  /** Our fee, in cents, on a gift about to be charged, card or bank. `at` is now, or the day ("YYYY-MM-DD") the gift will be filed under. */
+  static async feeCents(churchId: string, chargeCents: number, method: PaymentMethodKind, at: Date | string = new Date()): Promise<number> {
     if (!(chargeCents > 0)) return 0;
-    return platformFeeCents(chargeCents, await this.monthToDateCents(churchId, now), method);
+    return platformFeeCents(chargeCents, await this.monthToDateCents(churchId, at), method);
   }
 
   /** Cover the Fees: what the giver adds, in major units, so the church receives the whole gift. */

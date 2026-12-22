@@ -24,6 +24,8 @@ mock.module("../../helpers/LessonTrimHelper.js", {
   }
 });
 
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ id: "c1", timeZone: "America/Chicago" }) }) } });
+
 const { PlanTypeController } = await import("../PlanTypeController.js");
 
 // jest.clearAllMocks(): forget the calls recorded on the module-level mocks.
@@ -98,6 +100,14 @@ describe("PlanTypeController.saveLessonTrim", () => {
     assert.equal(applyMock.mock.calls[0].arguments[2].id, "P2");
     assert.deepEqual(applyMock.mock.calls[0].arguments[3], { force: true });
     assert.deepEqual(result.applied, [{ planId: "P2", warning: null }]);
+  });
+
+  it("still counts tonight's lesson as upcoming after 6 PM in Chicago", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-07T00:30:00Z") }); // Wed Jan 6, 6:30 PM
+    const lessons = ["2027-01-05", "2027-01-06"].map((d) => ({ ...plans[1], id: d, serviceDate: new Date(d + "T00:00:00Z") }));
+    repos.plan.loadByPlanTypeId.mock.mockImplementation(async () => lessons);
+    const result = (await call({ fromPlanId: "P1", preview: true })) as TrimResponse;
+    assert.deepEqual(result.upcoming.map((p) => p.planId), ["2027-01-06"]);
   });
 
   it("rejects a plan that is not a lesson in this plan type", async () => {

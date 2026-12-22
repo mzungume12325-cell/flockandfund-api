@@ -8,6 +8,7 @@ import { AssignmentWorkflowHelper } from "./AssignmentWorkflowHelper.js";
 import { WorkflowTemplate } from "./WorkflowTemplates.js";
 import { StepActionHelper } from "./StepActionHelper.js";
 import { EventContext } from "./EventContext.js";
+import { DueDateHelper } from "./DueDateHelper.js";
 
 interface AssignTarget {
   type?: string;
@@ -143,7 +144,7 @@ export class WorkflowHelper {
       task.data = JSON.stringify({ ...AssignmentWorkflowHelper.data(task), entryPending: true });
       await repos.task.save(task);
     }
-    if (step.expectedResponseDays) task.dueDate = DateHelper.addDays(new Date(), Number(step.expectedResponseDays));
+    if (step.expectedResponseDays) task.dueDate = await DueDateHelper.inDays(task.churchId, Number(step.expectedResponseDays));
     if (!task.pinnedAssignment && !task.assignedToId && step.defaultAssignToId) {
       task.assignedToType = step.defaultAssignToType;
       task.assignedToId = step.defaultAssignToId;

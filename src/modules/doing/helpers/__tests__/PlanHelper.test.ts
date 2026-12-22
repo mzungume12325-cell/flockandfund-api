@@ -17,7 +17,7 @@ const loadGroupMemberPersonIdsMock = mock.fn();
 const loadHouseholdPeopleMock = mock.fn(async () => []);
 const loadGroupLeaderPersonIdsMock = mock.fn();
 const loadPeopleMock = mock.fn();
-const loadChurchMock = mock.fn();
+const loadChurchMock = mock.fn(async (): Promise<unknown> => ({ id: "c1", timeZone: "America/Chicago" }));
 mock.module("../../../../shared/modules/index.js", {
   exports: {
     getMembershipModuleGateway: () => ({
@@ -232,6 +232,12 @@ describe("PlanHelper.matchesPreferredTime", () => {
     assert.equal(PlanHelper.matchesPreferredTime("9:00 am", times), true);
     assert.equal(PlanHelper.matchesPreferredTime("9:00", times), true);
     assert.equal(PlanHelper.matchesPreferredTime("09:00", times), true);
+  });
+
+  it("reads the start time on the church's clock when given its zone", () => {
+    const service = [{ startTime: new Date("2027-01-10T15:00:00Z") } as Time]; // 9:00 AM in Chicago
+    assert.equal(PlanHelper.matchesPreferredTime("9:00 am", service, "America/Chicago"), true);
+    assert.equal(PlanHelper.matchesPreferredTime("3:00 pm", service, "America/Chicago"), false);
   });
 
   it("returns false when no token matches", () => {

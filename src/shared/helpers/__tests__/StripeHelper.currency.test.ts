@@ -8,6 +8,7 @@ type Mock = ReturnType<typeof mock.fn<AnyFn>>;
 
 // Mock the stripe constructor so we can inspect the exact arguments StripeHelper passes to Stripe.
 const Stripe = mock.fn<AnyFn>();
+mock.module("../../modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("stripe", { exports: { default: Stripe } });
 
 const { StripeHelper } = await import("../StripeHelper.js");

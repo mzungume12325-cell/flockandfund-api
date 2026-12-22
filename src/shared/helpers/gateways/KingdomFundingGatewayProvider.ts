@@ -8,9 +8,11 @@ import {
 } from "./IGatewayProvider.js";
 import Axios from "axios";
 import { Environment } from "../Environment.js";
+import { ChurchClock } from "../ChurchClock.js";
 import { Customer, Donation, DonationBatch, EventLog, FundDonation } from "../../../modules/giving/models/index.js";
 import type { Repos as MembershipRepos } from "../../../modules/membership/repositories/Repos.js";
 import type { Person } from "../../../modules/membership/models/index.js";
+import { GiftDay } from "../../../modules/giving/helpers/GiftDay.js";
 
 // A transaction object inside an NMI webhook event body.
 interface NmiTransaction {
@@ -933,13 +935,15 @@ export class KingdomFundingGatewayProvider extends AbstractExperimentalGatewayPr
 
       // Determine start timing.
       let startsToday = true;
-      let anchorDate = new Date();
+      // The schedule keeps only a day, so every day here is the church's.
+      const zone = await ChurchClock.zone(config.churchId);
+      const today = ChurchClock.asDate(ChurchClock.day(zone));
+      let anchorDate = today;
       if (subscriptionData.billing_cycle_anchor) {
         let anchorMs = subscriptionData.billing_cycle_anchor;
         if (anchorMs < 10000000000) anchorMs = anchorMs * 1000;
-        anchorDate = new Date(anchorMs);
-        const today = new Date();
-        startsToday = anchorDate.toISOString().split("T")[0] === today.toISOString().split("T")[0] || anchorDate <= today;
+        anchorDate = ChurchClock.asDate(GiftDay.startDay(anchorMs, zone));
+        startsToday = anchorDate <= today;
       }
 
       // Step 1: obtain a vault id. A fresh Collect.js token (or raw bank) means the donor
@@ -972,7 +976,7 @@ export class KingdomFundingGatewayProvider extends AbstractExperimentalGatewayPr
       }
 
       // Step 3: compute the next run date, then add the subscription.
-      const nextRun = startsToday ? this.advance(anchorDate.getTime() <= Date.now() ? new Date() : anchorDate, subscriptionData.interval) : anchorDate;
+      const nextRun = startsToday ? this.advance(today, subscriptionData.interval) : anchorDate;
       const freq = this.mapIntervalToNmi(subscriptionData.interval, nextRun);
 
       const subResp = await this.nmiPost(config, {
@@ -1401,13 +1405,8 @@ export class KingdomFundingGatewayProvider extends AbstractExperimentalGatewayPr
       const refNumber = String(eventData.reference_number || eventData.id || eventData.transaction?.transaction_id || "");
 
       // Use the actual transaction timestamp instead of "now" — ACH webhooks can arrive
-      // days after the charge. Falls back to now if no timestamp is provided.
-      let donationDate: Date = new Date();
-      const txTimestamp = eventData.transaction?.created_at || eventData.created_at || eventData.timestamp;
-      if (txTimestamp) {
-        const parsed = new Date(txTimestamp);
-        if (!isNaN(parsed.getTime())) donationDate = parsed;
-      }
+      // days after the charge. Falls back to now if no usable timestamp is provided.
+      const donationDate = await GiftDay.of(churchId, eventData.transaction?.created_at || eventData.created_at || eventData.timestamp);
 
       const donation: Donation = {
         churchId,

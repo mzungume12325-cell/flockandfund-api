@@ -1,5 +1,5 @@
 import { Plan, Time } from "../models/index.js";
-import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { ScreenScheduleHelper } from "./ScreenScheduleHelper.js";
 
 // A plan's signup closes signupDeadlineHours before its first service time. Times are
@@ -22,19 +22,11 @@ export class SignupDeadlineHelper {
     return new Date(anchor - plan.signupDeadlineHours * 60 * 60 * 1000);
   }
 
-  static async churchTimeZone(churchId: string): Promise<string | undefined> {
-    try {
-      return (await getMembershipModuleGateway().loadChurch(churchId))?.timeZone || undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
   // Only reads the church zone when a plan has a deadline and no service times.
   static async forPlan(churchId: string, plan: Plan, times: Time[]): Promise<Date | null> {
     if (!plan?.signupDeadlineHours) return null;
     const needsZone = !(times || []).some((t) => t.startTime);
-    return this.compute(plan, times, needsZone ? await this.churchTimeZone(churchId) : undefined);
+    return this.compute(plan, times, needsZone ? await ChurchClock.zone(churchId) : undefined);
   }
 
   static async hasPassed(churchId: string, plan: Plan, times: Time[], now = new Date()): Promise<boolean> {

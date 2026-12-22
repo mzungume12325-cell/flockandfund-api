@@ -9,7 +9,7 @@ mock.module("../../../../shared/helpers/TransactionalEmailHelper.js", { exports:
 mock.module("../../models/requests.js", { exports: {} });
 mock.module("../../../../shared/webhooks/index.js", { exports: { WebhookDispatcher: { emit: mock.fn() } } });
 mock.module("../../db/index.js", { exports: { getDb: mock.fn() } });
-mock.module("../../../../shared/modules/index.js", { exports: { getAttendanceModuleGateway: mock.fn(), getGivingModuleGateway: mock.fn() } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async (): Promise<null> => null, loadCampusTimeZone: async (): Promise<null> => null }), getAttendanceModuleGateway: mock.fn(), getGivingModuleGateway: mock.fn() } });
 mock.module("../../helpers/PersonConditionHelper.js", { exports: { PersonConditionHelper: { applyOne: mock.fn(), usesThisMonth: () => false } } });
 mock.module("@churchapps/apihelper", { exports: { ArrayHelper: { getIds: (): string[] => [], getUnique: (a: unknown[]) => a }, FileStorageHelper: { store: mock.fn() } } });
 // jest.requireActual: the real ListRuleHelper, loaded after the mocks it depends on.

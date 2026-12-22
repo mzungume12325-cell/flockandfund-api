@@ -5,6 +5,7 @@ import { MembershipBaseController } from "./MembershipBaseController.js";
 import { Group } from "../models/index.js";
 import { Permissions } from "../helpers/index.js";
 import { ArrayHelper, SlugHelper } from "@churchapps/apihelper";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { KyselyPool } from "../../../shared/infrastructure/KyselyPool.js";
 import { WebhookDispatcher } from "../../../shared/webhooks/index.js";
 // Only the doing.plans columns this controller filters on; selectAll still returns every column.
@@ -184,12 +185,13 @@ export class GroupController extends MembershipBaseController {
       const associations = (await this.repos.associatedGroup.loadByGroup(au.churchId, id, "planType")) as { contentId: string; settings: string | null }[];
       if (associations.length === 0) return [];
       const doingDb = KyselyPool.getDb<DoingPlansDb>("doing");
+      const today = ChurchClock.day(await ChurchClock.zone(au.churchId));
       return doingDb.selectFrom("plans").selectAll()
         .where("churchId", "=", au.churchId)
         .where((eb) => eb.or(associations.map((a) => {
           const base = eb("planTypeId", "=", a.contentId);
-          if (a.settings === "past") return eb.and([base, eb("serviceDate", "<=", sql<Date>`CURDATE()`)]);
-          if (a.settings === "future") return eb.and([base, eb("serviceDate", ">=", sql<Date>`CURDATE()`)]);
+          if (a.settings === "past") return eb.and([base, eb("serviceDate", "<=", sql<Date>`${today}`)]);
+          if (a.settings === "future") return eb.and([base, eb("serviceDate", ">=", sql<Date>`${today}`)]);
           return base;
         })))
         .orderBy("serviceDate", "desc")

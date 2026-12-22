@@ -7,8 +7,10 @@ import type { Repos } from "../../repositories/index.js";
 import { assertCalledWith, assertObjectContains } from "../../../../__tests__/assertHelpers.js";
 
 // Cut the heavy value-imports so the unit under test loads without a DB/Environment/apihelper (ESM) bootstrap.
+const loadChurch = mock.fn(async (_churchId: string) => ({ timeZone: "America/Denver" }));
 mock.module("../../../../shared/modules/index.js", {
   exports: {
+    getMembershipModuleGateway: () => ({ loadChurch, loadCampusTimeZone: async (): Promise<null> => null }),
     getAttendanceModuleGateway: () => ({ loadAttendeePersonIds: async (): Promise<string[]> => [] }),
     getGivingModuleGateway: () => ({ loadDonorPersonIds: async (): Promise<string[]> => [] })
   }
@@ -177,17 +179,14 @@ describe("household inclusion", () => {
 
 describe("this month person conditions", () => {
   it("evaluates with the church's time zone", async () => {
-    const repos = Object.assign({} as Repos, {
-      person: { loadAll: mock.fn(async () => [{ id: "p1" }]) },
-      church: { loadById: mock.fn(async () => ({ timeZone: "America/Chicago" })) }
-    });
+    const repos = Object.assign({} as Repos, { person: { loadAll: mock.fn(async () => [{ id: "p1" }]) } });
     const rules = { match: "all" as const, conditions: [{ provider: "person" as const, field: "birthMonth", operator: "equals", value: "thisMonth" }] };
     await ListRuleHelper.evaluate("ch1", rules, undefined, repos);
     const lastArgs = (PersonConditionHelper.applyOne as unknown as { mock: { calls: { arguments: unknown[] }[] } }).mock.calls.at(-1)?.arguments;
     assert.equal(lastArgs?.length, 3);
     assert.ok(Array.isArray(lastArgs[0]));
     assertObjectContains(lastArgs[1], { value: "thisMonth" });
-    assert.equal(lastArgs[2], "America/Chicago");
-    assertCalledWith(repos.church.loadById, "ch1");
+    assert.equal(lastArgs[2], "America/Denver");
+    assertCalledWith(loadChurch, "ch1");
   });
 });

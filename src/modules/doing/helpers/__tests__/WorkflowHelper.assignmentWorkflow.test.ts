@@ -4,6 +4,7 @@ import { describe, it, mock } from "node:test";
 import type { Repos } from "../../repositories/Repos.js";
 
 mock.module("@churchapps/apihelper", { exports: { DateHelper: {} } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ id: "c1", timeZone: "America/Chicago" }) }) } });
 mock.module("../../../../shared/infrastructure/index.js", { exports: { RepoManager: { getRepos: mock.fn() } } });
 mock.module("../../repositories/index.js", { exports: { Repos: class {} } });
 mock.module("../../../../shared/helpers/NotificationService.js", { exports: { NotificationService: {} } });

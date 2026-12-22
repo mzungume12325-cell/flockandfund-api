@@ -65,8 +65,8 @@ export class CampaignRepo {
     return rows;
   }
 
-  public async loadPublic(churchId: string): Promise<CampaignRow[]> {
-    const today = DateHelper.today();
+  // today is the church's day ("2026-12-31"), so a campaign stays up through its last evening.
+  public async loadPublic(churchId: string, today: string): Promise<CampaignRow[]> {
     const result = await sql<CampaignRow>`
       SELECT * FROM campaigns
       WHERE churchId = ${churchId} AND removed = 0 AND showPublic = 1

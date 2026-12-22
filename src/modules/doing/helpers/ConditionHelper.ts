@@ -1,4 +1,5 @@
 import { Condition } from "../models/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { getGivingModuleGateway, getMembershipModuleGateway } from "../../../shared/modules/index.js";
 
 export class ConditionHelper {
@@ -45,17 +46,8 @@ export class ConditionHelper {
 
   // Calendar parts of "now" in the church's time zone; the scheduler runs in UTC.
   public static async churchToday(churchId?: string): Promise<ChurchToday> {
-    let timeZone: string | undefined;
-    try {
-      if (churchId) timeZone = (await getMembershipModuleGateway().loadChurch(churchId))?.timeZone || undefined;
-    } catch { /* fall back to server time */ }
-    let parts: Intl.DateTimeFormatPart[];
-    try {
-      parts = this.zonedParts(new Date(), timeZone);
-    } catch {
-      timeZone = undefined;
-      parts = this.zonedParts(new Date(), undefined);
-    }
+    const timeZone = await ChurchClock.zone(churchId);
+    const parts = this.zonedParts(new Date(), timeZone);
     const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
     return {
       iso: `${get("year")}-${get("month")}-${get("day")}`,

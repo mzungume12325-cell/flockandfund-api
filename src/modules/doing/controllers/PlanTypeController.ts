@@ -4,6 +4,7 @@ import { DoingBaseController } from "./DoingBaseController.js";
 import { Plan, PlanItem, PlanType } from "../models/index.js";
 import { LessonTrimHelper } from "../helpers/LessonTrimHelper.js";
 import { PlanAuth } from "../../../shared/helpers/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 
 @controller("/doing/planTypes")
 export class PlanTypeController extends DoingBaseController {
@@ -74,7 +75,7 @@ export class PlanTypeController extends DoingBaseController {
       const trim = LessonTrimHelper.capture(rows, plan, instructions);
       if (trim.keep.length === 0) return this.json({ error: "Nothing from the lesson is in this plan's order of service" }, 400);
 
-      const today = new Date().toISOString().split("T")[0];
+      const today = ChurchClock.day(await ChurchClock.zone(au.churchId));
       const upcoming = ((await this.repos.plan.loadByPlanTypeId(au.churchId, id)) as Plan[])
         .filter((p) => p.id !== plan.id && p.providerId === plan.providerId && p.providerPlanId && new Date(p.serviceDate!).toISOString().split("T")[0] >= today)
         .reverse();

@@ -14,6 +14,7 @@
 import assert from "node:assert/strict";
 import Stripe from "stripe";
 import mysql from "mysql2/promise";
+import { ChurchClock } from "../src/shared/helpers/ChurchClock.js";
 import { EncryptionHelper, EnvironmentBase } from "@churchapps/apihelper";
 import { platformFeeCents } from "../src/modules/giving/connect/fees.js";
 
@@ -80,9 +81,11 @@ async function deliverUntil(type: string, seconds = 40) {
   }
   throw new Error(`no ${type} event within ${seconds}s (saw: ${seen.join(", ") || "none"})`);
 }
-/** The church's online giving this UTC month, in cents, counted the way the server counts it for the fee band. */
+/** The church's online giving this month, in cents, counted the way the server counts it for the fee band. */
 const monthToDateCents = async () => {
-  const [rows] = await giving.execute("SELECT COALESCE(SUM(amount),0) AS total FROM donations WHERE churchId = ? AND donationDate >= DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-01') AND transactionId IS NOT NULL AND transactionId <> '' AND COALESCE(status,'complete') NOT IN ('failed','refunded')", [churchId]);
+  const { timeZone } = await (await fetch(`${API}/membership/churches/lookup/?id=${churchId}`)).json() as { timeZone?: string };
+  const monthStart = ChurchClock.day(ChurchClock.pick(timeZone)).slice(0, 7) + "-01"; // the church's month, as the server counts it
+  const [rows] = await giving.execute("SELECT COALESCE(SUM(amount),0) AS total FROM donations WHERE churchId = ? AND donationDate >= ? AND transactionId IS NOT NULL AND transactionId <> '' AND COALESCE(status,'complete') NOT IN ('failed','refunded')", [churchId, monthStart]);
   return Math.round(Number((rows as any[])[0].total) * 100);
 };
 const stripeBooks = async () => { await api("POST", "/accounting/gifts/refresh", {}); await api("POST", "/accounting/stripe/sync", {}); return api("GET", "/accounting/stripe"); };

@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { describe, it, mock } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import type express from "express";
 import type { Session, Visit, VisitSession } from "../../models/index.js";
 import { assertCalledWith } from "../../../../__tests__/assertHelpers.js";
@@ -8,8 +8,8 @@ import { assertCalledWith } from "../../../../__tests__/assertHelpers.js";
 mock.module("../AttendanceBaseController.js", { exports: { AttendanceBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
 mock.module("../../../../shared/helpers/index.js", { exports: { Permissions: { attendance: { edit: "e", checkin: "c", view: "v" } } } });
 mock.module("../../../../shared/webhooks/index.js", { exports: { WebhookDispatcher: { emit: mock.fn() } } });
-mock.module("../../helpers/index.js", { exports: { SecurityCodeHelper: { generate: () => "ABCD" }, CheckinGateHelper: {}, CheckinTimeZoneHelper: {} } });
-mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({}) } });
+mock.module("../../helpers/index.js", { exports: { SecurityCodeHelper: { generate: () => "ABCD" }, CheckinGateHelper: {}, CheckinTimeZoneHelper: { todays: async () => ["2026-12-23"] } } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }), loadCampusTimeZones: async () => ({}) }) } });
 
 const { VisitController } = await import("../VisitController.js");
 
@@ -21,7 +21,7 @@ function makeController(perms: string[]) {
   const repos = {
     visit: {
       convertAllToModel: (_c: string, rows: Visit[]) => rows,
-      loadActiveTodayByPeople: mock.fn(async (_churchId: string, _personIds: string[]): Promise<Visit[]> => [{ id: "v1", personId: "p1", securityCode: "ABCD" }])
+      loadActiveTodayByPeople: mock.fn(async (_churchId: string, _personIds: string[], _days: string[]): Promise<Visit[]> => [{ id: "v1", personId: "p1", securityCode: "ABCD" }])
     },
     visitSession: {
       convertAllToModel: (_c: string, rows: VisitSession[]) => rows,
@@ -43,6 +43,9 @@ function makeController(perms: string[]) {
 
 // ChurchAppsSupport#1557: staffed check-out finds a household's active visits by name instead of by code.
 describe("getActive", () => {
+  beforeEach(() => mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-24T01:30:00Z") })); // Wednesday 7:30 PM in Chicago
+  afterEach(() => mock.timers.reset());
+
   it("rejects callers without check-in or view access", async () => {
     const { controller, repos } = makeController(["e"]);
     const result = (await controller.getActive(asReq({ query: { peopleIds: "p1" } }), res)) as JsonResult;
@@ -59,7 +62,7 @@ describe("getActive", () => {
   it("returns today's active visits with ids and sessions for the listed people", async () => {
     const { controller, repos } = makeController(["c"]);
     const result = (await controller.getActive(asReq({ query: { peopleIds: "p1, p2,," } }), res)) as Visit[];
-    assertCalledWith(repos.visit.loadActiveTodayByPeople, "c1", ["p1", "p2"]);
+    assertCalledWith(repos.visit.loadActiveTodayByPeople, "c1", ["p1", "p2"], ["2026-12-23"]);
     assert.equal(result[0].id, "v1");
     assert.equal(result[0].visitSessions[0].session.groupId, "g1");
   });

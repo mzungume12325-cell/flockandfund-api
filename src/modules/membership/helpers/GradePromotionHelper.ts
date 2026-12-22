@@ -4,6 +4,7 @@ import { Repos } from "../repositories/index.js";
 import { RepoManager } from "../../../shared/infrastructure/RepoManager.js";
 import { Setting } from "../models/index.js";
 import { GRADES, nextGrade } from "./GradeMapping.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 
 export { GRADES, nextGrade };
 
@@ -28,16 +29,12 @@ export class GradePromotionHelper {
     const lastRunByChurch = new Map<string, Setting>();
     lastRunSettings.forEach((s) => lastRunByChurch.set(s.churchId, s));
 
-    const churches = await repos.church.loadByIds([...new Set(dateSettings.map((s) => s.churchId))]);
-    const timeZoneByChurch = new Map<string, string>();
-    churches.forEach((c) => timeZoneByChurch.set(c.id, c.timeZone));
-
     const now = new Date();
     let promoted = 0;
     for (const setting of dateSettings) {
       const mmdd = (setting.value || "").trim();
       if (!/^\d{2}-\d{2}$/.test(mmdd)) continue;
-      const { year, todayMMDD } = this.localDate(now, timeZoneByChurch.get(setting.churchId));
+      const { year, todayMMDD } = this.localDate(now, await ChurchClock.zone(setting.churchId));
       const lastRun = lastRunByChurch.get(setting.churchId);
       if (lastRun?.value === year) continue;
       // >= so a day missed by a downed timer still self-heals on the next run this year.

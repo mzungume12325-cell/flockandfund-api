@@ -4,6 +4,7 @@ import { GivingBaseController } from "./GivingBaseController.js";
 import { Permissions } from "../../../shared/helpers/Permissions.js";
 import { Campaign } from "../models/index.js";
 import { CampaignHelper } from "../helpers/CampaignHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 
 @controller("/giving/campaigns")
 export class CampaignController extends GivingBaseController {
@@ -11,7 +12,8 @@ export class CampaignController extends GivingBaseController {
   @httpGet("/churchId/:churchId")
   public async getPublic(@requestParam("churchId") churchId: string, req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
     return this.actionWrapperAnon(req, res, async () => {
-      const campaigns = this.repos.campaign.convertAllToModel(churchId, await this.repos.campaign.loadPublic(churchId));
+      const today = ChurchClock.day(await ChurchClock.zone(churchId));
+      const campaigns = this.repos.campaign.convertAllToModel(churchId, await this.repos.campaign.loadPublic(churchId, today));
       if (campaigns.length === 0) return [];
       const pledges = this.repos.pledge.convertAllToModel(churchId, await this.repos.pledge.loadAll(churchId));
       const giving = await this.repos.campaign.loadGivingTotals(churchId);

@@ -25,7 +25,7 @@ const sendPersonTextMock = mock.fn<AsyncFn>(async () => ({ ok: true }));
 const addGroupMemberMock = mock.fn<AsyncFn>(async () => undefined);
 const setPersonFieldMock = mock.fn<AsyncFn>(async () => undefined);
 const loadPersonMock = mock.fn<AsyncFn>(async () => ({ email: "p@example.com" }));
-const loadChurchMock = mock.fn<AsyncFn>(async () => ({ name: "Demo Church" }));
+const loadChurchMock = mock.fn<AsyncFn>(async () => ({ name: "Demo Church", timeZone: "America/Chicago" }));
 const recordAttendanceMock = mock.fn<AsyncFn>(async () => 1);
 mock.module("../../../../shared/modules/index.js", {
   exports: {
@@ -121,6 +121,19 @@ describe("WorkflowHelper on-enter actions", () => {
 
     assert.equal(task.stepId, "stepB"); // the always route advanced it after the action ran
     assert.ok(JSON.parse(task.data).history.map((h: HistoryEntry) => h.message).includes("Note: passing through"));
+  });
+
+  it("counts due days from the church's day when a card or task is made in the evening", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-23T01:00:00Z") }); // Tue Dec 22, 7 PM in Chicago
+    const due = steps.map((s) => (s.id === "stepACT" ? { ...s, expectedResponseDays: 3 } : s));
+    const repos = buildRepos(due, { stepACT: [{ actionType: "createTask", config: JSON.stringify({ title: "Call", dueDays: 3 }) }] });
+    const task: Task = { id: "t1", churchId: "c1", workflowId: "wf1", stepId: "stepA", associatedWithType: "person", associatedWithId: "p1" };
+
+    await WorkflowHelper.moveToStep(task, "stepACT", asRepos(repos));
+
+    assert.equal(new Date(task.dueDate).toISOString(), "2026-12-25T18:00:00.000Z"); // Friday noon
+    const child = repos.task.save.mock.calls.map((c) => c.arguments[0]).find((x) => x.title === "Call");
+    assert.equal(new Date(child.dueDate).toISOString(), "2026-12-25T18:00:00.000Z");
   });
 
   it("notifies the step's default assignee once when a card lands on them", async () => {

@@ -170,7 +170,7 @@ it("resumes waits and routes into an assigned human call card with a due date an
   assert.equal(delivery.mock.callCount(), 3);
   mock.timers.setTime(new Date("2030-04-04T12:02:00Z").getTime()); await WorkflowHelper.processSnoozed(f.repos);
   assertObjectContains(f.tasks[0], { stepId: "s2", status: "Open", assignedToId: "leader1" });
-  assert.equal(new Date(f.tasks[0].dueDate).toISOString(), "2030-04-05T12:02:00.000Z");
+  assert.equal(new Date(f.tasks[0].dueDate).toISOString(), "2030-04-05T12:00:00.000Z");
   assert.ok(historyOf(f.tasks[0]).some((h) => objectContains(h, { message: "Waiting 2 day(s)" })));
 });
 

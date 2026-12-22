@@ -5,6 +5,7 @@ import type { GatewayConfig, GatewayPaymentRequest } from "../IGatewayProvider.j
 import type { Donation } from "../../../../modules/giving/models/index.js";
 import { assertCalledWith, assertCalledWithMatching, assertObjectContains } from "../../../../__tests__/assertHelpers.js";
 
+mock.module("../../../modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../../Environment.js", { exports: { Environment: { membershipApi: "http://test" } } });
 // Axios is read at call time, so beforeEach can swap in fresh mocks (mockReset).
 type AnyFn = (...args: any[]) => any; // eslint-disable-line @typescript-eslint/no-explicit-any

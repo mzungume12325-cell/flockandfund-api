@@ -3,6 +3,7 @@ import express from "express";
 import { MembershipBaseController } from "./MembershipBaseController.js";
 import { Form, MemberPermission } from "../models/index.js";
 import { Permissions } from "../helpers/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 
 @controller("/membership/forms")
 export class FormController extends MembershipBaseController {
@@ -46,18 +47,20 @@ export class FormController extends MembershipBaseController {
       const canSeeAll = this.leadsGroup(au, groupId) || au.checkAccess(Permissions.forms.admin);
       if (!canSeeAll && !au.groupIds?.includes(groupId)) return this.json([], 401);
       const forms: Form[] = this.repos.form.convertAllToModel(au.churchId, await this.repos.form.loadForGroup(au.churchId, groupId));
+      const today = ChurchClock.day(await ChurchClock.zone(au.churchId));
       return forms
         .filter((f) => f.contentType === "form")
-        .map((f) => ({ id: f.id, name: f.name, description: f.description, open: this.isOpen(f) }))
+        .map((f) => ({ id: f.id, name: f.name, description: f.description, open: this.isOpen(f, today) }))
         .filter((f) => canSeeAll || f.open);
     });
   }
 
-  private isOpen(form: Form) {
-    const now = Date.now();
-    if (form.accessStartTime && now < new Date(form.accessStartTime).getTime()) return false;
-    // accessEndTime is a calendar date; keep the form open through that whole day.
-    if (form.accessEndTime && now > new Date(form.accessEndTime).getTime() + 24 * 60 * 60 * 1000) return false;
+  // The window is whole days, first and last included. The staff screen saves each day as the browser's noon, so its UTC
+  // date is the chosen day.
+  private isOpen(form: Form, today: string) {
+    const day = (d: Date) => new Date(d).toISOString().slice(0, 10);
+    if (form.accessStartTime && today < day(form.accessStartTime)) return false;
+    if (form.accessEndTime && today > day(form.accessEndTime)) return false;
     return true;
   }
 

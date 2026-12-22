@@ -1,5 +1,5 @@
 import { RepoManager } from "../infrastructure/RepoManager.js";
-import { civilDate, civilISO, CivilOccurrence } from "../helpers/CivilDate.js";
+import { civilDate, civilISO, CivilOccurrence, zonedOccurrence } from "../helpers/CivilDate.js";
 import { FormFileRules, FORM_FILE_CONTENT_TYPE, FORM_FILE_MAX_BYTES } from "../helpers/FormFileRules.js";
 import type { Repos as ContentRepos } from "../../modules/content/repositories/index.js";
 import type { ContentDatabase } from "../../modules/content/db/DatabaseTypes.js";
@@ -26,9 +26,9 @@ export interface ContentModuleGateway {
   loadEvent(churchId: string, eventId: string): Promise<Event | null>;
   // Events of a group that collect registration answers through a form.
   loadEventsForGroup(churchId: string, groupId: string): Promise<{ id: string; title: string; start: Date; groupId: string; formId: string }[]>;
-  // Expand a recurring event's occurrences in the window to civil-local dates.
+  // Expand a recurring event's occurrences in the window to civil-local dates, on the church's clock when a timeZone is given.
   // Lives here (not in messaging) so the recurrence engine stays inside content.
-  expandEventOccurrences(event: RecurringEventSource, from: Date, to: Date): Promise<CivilOccurrence[]>;
+  expandEventOccurrences(event: RecurringEventSource, from: Date, to: Date, timeZone?: string): Promise<CivilOccurrence[]>;
   // Cascade-delete all content owned by a non-primary site (membership calls this on site delete).
   deleteSiteContent(churchId: string, siteId: string): Promise<void>;
   // "File Upload" form answers, kept privately in the church's connected Google Drive, Dropbox or OneDrive (FormFileStorage).
@@ -109,9 +109,18 @@ class ContentModuleGatewayDb implements ContentModuleGateway {
       .execute();
   }
 
-  public async expandEventOccurrences(event: RecurringEventSource, from: Date, to: Date): Promise<CivilOccurrence[]> {
+  public async expandEventOccurrences(event: RecurringEventSource, from: Date, to: Date, timeZone?: string): Promise<CivilOccurrence[]> {
     const { RecurrenceHelper } = await import("../../modules/content/helpers/RecurrenceHelper.js");
-    const occ = RecurrenceHelper.getOccurrences(event, from, to, 200) as { start: Date }[];
+    const occ = RecurrenceHelper.getOccurrences(event, from, to, 200, timeZone) as { start: Date }[];
+    if (timeZone) {
+      // The old server-clock expansion kept the start's server time of day, on the rule's own day when it names one.
+      const formerTime = civilISO(new Date(event.start)).slice(10);
+      const namesDay = /BY(DAY|MONTHDAY)=/i.test(event.recurrenceRule || "");
+      return occ.map((o) => {
+        const zoned = zonedOccurrence(o.start, timeZone);
+        return { ...zoned, formerISO: (namesDay ? zoned.startLocalDate : civilDate(o.start)) + formerTime };
+      });
+    }
     return occ.map((o) => ({ startLocalDate: civilDate(o.start), startLocalISO: civilISO(o.start) }));
   }
 

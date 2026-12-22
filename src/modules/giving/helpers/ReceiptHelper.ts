@@ -39,9 +39,10 @@ export class ReceiptHelper {
     );
   }
 
-  static recurringTable(funds: ReceiptFund[], amount: number, currency: string, interval?: { interval_count?: number | string; interval?: string }, billingCycleAnchor?: number): string {
+  // startDay is a calendar day ("2027-01-10").
+  static recurringTable(funds: ReceiptFund[], amount: number, currency: string, interval: { interval_count?: number | string; interval?: string } | undefined, startDay: string): string {
     const currencyCode = (currency || "USD").toUpperCase();
-    const startDate = dayjs(billingCycleAnchor).format("MMM D, YYYY");
+    const startDate = dayjs(startDay).format("MMM D, YYYY");
     const contentRows = funds.map((fund, index) => `<tr>${index === 0 ? `<td style="font-size: 15px" rowspan="${funds.length}">${ReceiptHelper.intervalLabel(interval)}<BR><span style="font-size: 13px">(from ${startDate})</span></td>` : ""}<td style="font-size: 15px; text-overflow: ellipsis; overflow: hidden;">${ReceiptHelper.escapeHtml(fund.name)}</td><td style="font-size: 15px">${CurrencyHelper.formatCurrencyWithLocale(fund.amount, currencyCode)}</td></tr>`);
     const { transactionFee, formattedFee, formattedTotal } = ReceiptHelper.totals(funds, amount, currencyCode);
     return (

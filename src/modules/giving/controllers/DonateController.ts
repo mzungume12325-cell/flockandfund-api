@@ -9,9 +9,11 @@ import { ReceiptFund } from "../helpers/ReceiptHelper.js";
 import { ChargeRequest, DonationFundInput, DonationInterval, GatewayError, GatewayPaymentData, MembershipLookupRepos, MembershipSettingRow, SubscribeRequest } from "./types.js";
 import { Environment } from "../../../shared/helpers/Environment.js";
 import { AppUrlHelper } from "../../../shared/helpers/AppUrlHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { TransactionalEmailHelper } from "../../../shared/helpers/TransactionalEmailHelper.js";
 import { DunningHelper } from "../helpers/DunningHelper.js";
 import { ReceiptHelper } from "../helpers/ReceiptHelper.js";
+import { GiftDay } from "../helpers/GiftDay.js";
 import { DonationRequestGuard } from "../helpers/DonationRequestGuard.js";
 import { DonationRateLimiter } from "../helpers/DonationRateLimiter.js";
 import { CaptchaPass } from "../../../shared/helpers/CaptchaPass.js";
@@ -356,8 +358,9 @@ export class DonateController extends GivingBaseController {
         return this.json({ error: "startDate and endDate are required" }, 400);
       }
 
-      const startTimestamp = Math.floor(new Date(startDate).getTime() / 1000);
-      const endTimestamp = Math.floor(new Date(endDate).getTime() / 1000);
+      const zone = await ChurchClock.zone(au.churchId);
+      const startTimestamp = this.replayLimit(startDate, zone, false);
+      const endTimestamp = this.replayLimit(endDate, zone, true);
 
       if (isNaN(startTimestamp) || isNaN(endTimestamp)) {
         return this.json({ error: "Invalid date format" }, 400);
@@ -415,7 +418,9 @@ export class DonateController extends GivingBaseController {
           // Secondary check: look for matching donation by amount, date, and person
           const customerData: Customer | null = event.customerId ? await this.repos.customer.load(au.churchId, event.customerId) : null;
           const personId = customerData?.personId || null;
-          const existingDonation = await this.repos.donation.findMatchingDonation(au.churchId, event.amount, event.created, personId);
+          // Gifts are filed on the church's day; evening gifts recorded before that was so sit on the UTC day.
+          const days = [ChurchClock.day(zone, event.created), event.created.toISOString().slice(0, 10)];
+          const existingDonation = await this.repos.donation.findMatchingDonation(au.churchId, event.amount, days, personId);
           if (existingDonation) {
             results.push({ ...base, status: "already_imported", error: "Matched existing donation by amount/date/person" });
             continue;
@@ -677,9 +682,17 @@ export class DonateController extends GivingBaseController {
     });
   }
 
+  // Unix seconds for one end of an import range. A plain day covers the church's whole day; a full timestamp is used as sent.
+  private replayLimit(value: string, zone: string, isEnd: boolean): number {
+    const asSent = Math.floor(new Date(value).getTime() / 1000);
+    if (isNaN(asSent) || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return asSent;
+    const midnight = ChurchClock.instant(zone, isEnd ? ChurchClock.addDays(value, 1) : value).getTime() / 1000;
+    return isEnd ? midnight - 1 : midnight;
+  }
+
   private sendEmails = async (
     to: string,
-    church: { name?: string; subDomain?: string; churchURL?: string; logo?: string },
+    church: { name?: string; subDomain?: string; churchURL?: string; logo?: string; timeZone?: string },
     funds: ReceiptFund[],
     amount?: number,
     interval?: DonationInterval,
@@ -695,7 +708,7 @@ export class DonateController extends GivingBaseController {
       `
       <h3 style="font-size: 20px;">Your recurring donation has been confirmed!</h3>
       ` +
-      ReceiptHelper.recurringTable(funds, amount!, currency, interval, billingCycleAnchor) +
+      ReceiptHelper.recurringTable(funds, amount!, currency, interval, GiftDay.startDay(billingCycleAnchor, ChurchClock.pick(church.timeZone))) +
       `
       <br />
       <h4 style="font-size: 14px;">
@@ -725,7 +738,7 @@ export class DonateController extends GivingBaseController {
     const settings: MembershipSettingRow[] = await membershipRepos.setting.loadMulipleChurches(["logoLight"], [churchId]).catch((): MembershipSettingRow[] => []);
     const storedLogo = settings?.[0]?.value;
     const logo = typeof storedLogo === "string" && /^https:\/\//i.test(storedLogo) ? storedLogo : undefined;
-    return { church: { name: church.name, subDomain: church.subDomain, logo }, funds: named };
+    return { church: { name: church.name, subDomain: church.subDomain, logo, timeZone: await ChurchClock.zone(churchId) }, funds: named };
   }
 
   // Funds must exist in this church; hidden funds stay allowed because giving links can target them.

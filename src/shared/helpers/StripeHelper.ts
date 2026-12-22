@@ -3,6 +3,7 @@ import { ConnectPlatform, isConnectKey } from "../../modules/giving/connect/Conn
 import { Customer, Donation, DonationBatch, EventLog, FundDonation, PaymentDetails } from "../../modules/giving/models/index.js";
 import type { Repos } from "../../modules/giving/repositories/Repos.js";
 import type { FundAllocation, GatewaySubscriptionUpdate, StripeCustomerPaymentMethods, StripeEventObject } from "./gateways/IGatewayProvider.js";
+import { GiftDay } from "../../modules/giving/helpers/GiftDay.js";
 
 export interface StripeSubscriptionInput {
   payment_method_id?: string;
@@ -413,7 +414,7 @@ export class StripeHelper {
       personId,
       method,
       methodDetails,
-      donationDate: new Date(eventData.created * 1000),
+      donationDate: await GiftDay.ofStripe(churchId, eventData),
       // Subscriptions created before the memo split carry the donor memo as metadata.notes.
       memo: eventData?.metadata?.memo ?? eventData?.metadata?.notes,
       status,

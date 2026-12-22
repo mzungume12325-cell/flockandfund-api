@@ -3,6 +3,8 @@ import express from "express";
 import { AttendanceBaseController } from "./AttendanceBaseController.js";
 import { Visit, VisitSession, Session } from "../models/index.js";
 import { Permissions } from "../../../shared/helpers/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
+import { DateHelper } from "../../../shared/helpers/DateHelper.js";
 import { WebhookDispatcher } from "../../../shared/webhooks/index.js";
 import { SecurityCodeHelper, CheckinGateHelper, CheckinTimeZoneHelper } from "../helpers/index.js";
 import type { GateGroup, GateCount, GateIncoming, GateResult, GateServiceTime } from "../helpers/CheckinGateHelper.js";
@@ -38,15 +40,15 @@ export class VisitController extends AttendanceBaseController {
         if (!req.query.serviceId || !req.query.peopleIds) return this.json({ error: "serviceId and peopleIds are required" }, 400);
         const serviceId = req.query.serviceId.toString();
         const peopleIdList = req.query.peopleIds.toString().split(",");
-        const currentDate = new Date();
-        currentDate.setHours(0, 0, 0, 0);
 
         const peopleIds: string[] = [];
         peopleIdList?.forEach((id) => peopleIds.push(id));
 
         if (!au.checkAccess(Permissions.attendance.view) && !au.checkAccess(Permissions.attendance.checkin) && !(await this.inOwnHousehold(au, peopleIds))) return this.json({}, 403);
 
-        const lastDate = await this.repos.visit.loadLastLoggedDate(au.churchId, serviceId, peopleIds);
+        const zoneFor = await CheckinTimeZoneHelper.load(au.churchId, this.repos.service);
+        const today = ChurchClock.day(zoneFor({ serviceId }));
+        const lastDate = await this.repos.visit.loadLastLoggedDate(au.churchId, serviceId, peopleIds, today);
 
         const visits: Visit[] =
           peopleIds.length === 0 ? [] : this.repos.visit.convertAllToModel(au.churchId, await this.repos.visit.loadByServiceDatePeopleIds(au.churchId, serviceId, lastDate, peopleIds));
@@ -72,12 +74,12 @@ export class VisitController extends AttendanceBaseController {
               });
               result.push(v);
             });
-            await this.dropClosedTemplateSessions(au.churchId, visits, currentDate);
+            await this.dropClosedTemplateSessions(au.churchId, visits, today, zoneFor);
           }
 
           // Ids are always dropped (postCheckin replaces today's rows); only today's visits keep their security code.
           visits?.forEach((v) => {
-            if (new Date(v.visitDate).toDateString() !== currentDate.toDateString()) v.securityCode = null;
+            if (DateHelper.toMysqlDateOnly(v.visitDate) !== today) v.securityCode = null;
             v.id = null;
             v.visitSessions?.forEach((vs) => {
               vs.visitId = null;
@@ -96,9 +98,6 @@ export class VisitController extends AttendanceBaseController {
     return this.actionWrapper(req, res, async (au) => {
       if (!au.checkAccess(Permissions.attendance.edit) && !au.checkAccess(Permissions.attendance.checkin) && !au.personId) return this.json({}, 401);
       else {
-        const currentDate = new Date();
-        currentDate.setHours(0, 0, 0, 0);
-
         if (!req.query.serviceId || !req.query.peopleIds || !Array.isArray(req.body)) return this.json({ error: "serviceId, peopleIds and a visit list are required" }, 400);
         const serviceId = req.query.serviceId.toString();
         const peopleIdList = req.query.peopleIds.toString().split(",");
@@ -112,6 +111,11 @@ export class VisitController extends AttendanceBaseController {
         if (!isStaff) req.body.forEach((v) => { if (v.checkinType !== "member") v.checkinType = undefined; v.checkedInById = au.personId; });
         // Kiosks record the adult who looked the household up; it must be a person in this church.
         else await CheckedInByHelper.keepChurchPeopleOnly(au.churchId, req.body);
+
+        // One church day for the whole request: the visits, sessions, codes, counts and streaks must all agree on it.
+        const zoneFor = await CheckinTimeZoneHelper.load(au.churchId, this.repos.service);
+        const today = ChurchClock.day(zoneFor({ serviceId }));
+        const currentDate = ChurchClock.asDate(today);
 
         const checkDuplicates = req.query.checkDuplicates === "true";
 
@@ -134,7 +138,7 @@ export class VisitController extends AttendanceBaseController {
         if (!securityCode) {
           for (let attempt = 0; attempt < 5; attempt++) {
             securityCode = SecurityCodeHelper.generate();
-            const clashes = await this.repos.visit.loadByCodeToday(au.churchId, securityCode);
+            const clashes = await this.repos.visit.loadByCodeToday(au.churchId, securityCode, [today]);
             if (clashes.length === 0) break;
           }
         }
@@ -165,7 +169,7 @@ export class VisitController extends AttendanceBaseController {
         // Today's visits are re-posted with every check-in, so sessions people already hold skip the check-in window gate.
         const heldSessions = new Set(existingVisits.flatMap((v) => (v.visitSessions || []).map((vs) => v.personId + "|" + vs.sessionId)));
         // Capacity + volunteer-ratio gates run BEFORE any save (postCheckin is not transactional).
-        const gateResponse = await this.evaluateGates(au.churchId, submittedVisits, peopleIds, req.query.acknowledgeWarnings === "true", heldSessions);
+        const gateResponse = await this.evaluateGates(au.churchId, submittedVisits, peopleIds, req.query.acknowledgeWarnings === "true", heldSessions, today);
         if (gateResponse) return this.json(gateResponse.body, gateResponse.status);
 
         const promises: Promise<unknown>[] = [];
@@ -179,7 +183,7 @@ export class VisitController extends AttendanceBaseController {
 
         await Promise.all(promises);
 
-        const streaks = await this.repos.visit.loadConsecutiveWeekStreaks(au.churchId, peopleIds);
+        const streaks = await this.repos.visit.loadConsecutiveWeekStreaks(au.churchId, peopleIds, today);
         return { streaks, securityCode };
       }
     });
@@ -192,7 +196,8 @@ export class VisitController extends AttendanceBaseController {
       else {
         const peopleIds = (req.query.peopleIds?.toString() || "").split(",").map((id) => id.trim()).filter(Boolean);
         if (peopleIds.length === 0) return this.json({ error: "peopleIds is required" }, 400);
-        const visits: Visit[] = this.repos.visit.convertAllToModel(au.churchId, await this.repos.visit.loadActiveTodayByPeople(au.churchId, peopleIds));
+        const days = await CheckinTimeZoneHelper.todays(au.churchId);
+        const visits: Visit[] = this.repos.visit.convertAllToModel(au.churchId, await this.repos.visit.loadActiveTodayByPeople(au.churchId, peopleIds, days));
         await this.populateSessions(au.churchId, visits);
         return visits;
       }
@@ -204,7 +209,8 @@ export class VisitController extends AttendanceBaseController {
     return this.actionWrapper(req, res, async (au) => {
       if (!au.checkAccess(Permissions.attendance.view) && !au.checkAccess(Permissions.attendance.checkin)) return this.json({}, 401);
       else {
-        const visits: Visit[] = this.repos.visit.convertAllToModel(au.churchId, await this.repos.visit.loadByCodeToday(au.churchId, code));
+        const days = await CheckinTimeZoneHelper.todays(au.churchId);
+        const visits: Visit[] = this.repos.visit.convertAllToModel(au.churchId, await this.repos.visit.loadByCodeToday(au.churchId, code, days));
         await this.populateSessions(au.churchId, visits);
         return visits;
       }
@@ -315,7 +321,7 @@ export class VisitController extends AttendanceBaseController {
   }
 
   // Returns a {body,status} 409 payload when the batch must be rejected, else null.
-  private async evaluateGates(churchId: string, submittedVisits: Visit[], batchPersonIds: string[], acknowledgeWarnings: boolean, heldSessions: Set<string>): Promise<{ body: GateRejection; status: number } | null> {
+  private async evaluateGates(churchId: string, submittedVisits: Visit[], batchPersonIds: string[], acknowledgeWarnings: boolean, heldSessions: Set<string>, today: string): Promise<{ body: GateRejection; status: number } | null> {
     const incoming: Record<string, GateIncoming> = {};
     const targetGroupIds = new Set<string>();
     const serviceTimeGroups: Record<string, Set<string>> = {};
@@ -343,7 +349,7 @@ export class VisitController extends AttendanceBaseController {
     const gateway = getMembershipModuleGateway();
     const [groupList, countRows, ratioSetting] = await Promise.all([
       gateway.loadGroupsForCheckin(churchId, groupIds),
-      this.repos.visit.countActiveByGroupToday(churchId, groupIds, batchPersonIds),
+      this.repos.visit.countActiveByGroupToday(churchId, groupIds, today, batchPersonIds),
       gateway.loadSetting(churchId, "ratioEnforcement")
     ]);
 
@@ -372,8 +378,8 @@ export class VisitController extends AttendanceBaseController {
   // service time whose check-in is closed right now (e.g. last Wednesday's rehearsal on a Monday),
   // or for a group staff closed for check-in, or the submit would carry them and the whole batch
   // would be refused. Today's visits are held and kept whole.
-  private async dropClosedTemplateSessions(churchId: string, visits: Visit[], currentDate: Date) {
-    const templates = visits.filter((v) => new Date(v.visitDate).toDateString() !== currentDate.toDateString());
+  private async dropClosedTemplateSessions(churchId: string, visits: Visit[], today: string, zoneFor: (serviceTime: { serviceId?: string | null }) => string) {
+    const templates = visits.filter((v) => DateHelper.toMysqlDateOnly(v.visitDate) !== today);
     const groupIds = [...new Set(templates.flatMap((v) => (v.visitSessions || []).map((vs) => vs.session?.groupId)).filter(Boolean))];
     if (groupIds.length > 0) {
       const groups = await getMembershipModuleGateway().loadGroupsForCheckin(churchId, groupIds);
@@ -385,7 +391,6 @@ export class VisitController extends AttendanceBaseController {
     const serviceTimes = (await this.repos.serviceTime.loadByIds(churchId, serviceTimeIds)) as (GateServiceTime & { id: string; serviceId?: string })[];
     const scheduled = serviceTimes.filter((st) => CheckinGateHelper.hasSchedule(st));
     if (scheduled.length === 0) return;
-    const zoneFor = await CheckinTimeZoneHelper.load(churchId, this.repos.service);
     const now = new Date();
     const closed = new Set(scheduled.filter((st) => !CheckinGateHelper.isServiceTimeOpen(st, now, zoneFor(st))).map((st) => st.id));
     templates.forEach((v) => (v.visitSessions = v.visitSessions.filter((vs) => !closed.has(vs.session.serviceTimeId))));

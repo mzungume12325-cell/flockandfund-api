@@ -8,15 +8,15 @@
       "keyName": "main",
       "db": "giving",
       "sqlLines": [
-        "SELECT STR_TO_DATE(concat(year(d.donationDate), ' ', week(d.donationDate, 0), ' Sunday'), '%X %V %W') AS week, SUM(fd.amount) as totalAmount, f.name as fundName",
+        "SELECT DATE_SUB(DATE(d.donationDate), INTERVAL DAYOFWEEK(d.donationDate)-1 DAY) AS week, SUM(fd.amount) as totalAmount, f.name as fundName",
         " FROM donations d",
         " INNER JOIN fundDonations fd on fd.donationId = d.id",
         " INNER JOIN funds f on f.id = fd.fundId",
         " WHERE d.churchId=:churchId",
         " AND (d.status IS NULL OR d.status = 'complete')",
         " AND d.donationDate BETWEEN :startDate AND :endDate",
-        " GROUP BY STR_TO_DATE(concat(year(d.donationDate), ' ', week(d.donationDate, 0), ' Sunday'), '%X %V %W'), f.name",
-        " ORDER BY STR_TO_DATE(concat(year(d.donationDate), ' ', week(d.donationDate, 0), ' Sunday'), '%X %V %W'), f.name"
+        " GROUP BY DATE_SUB(DATE(d.donationDate), INTERVAL DAYOFWEEK(d.donationDate)-1 DAY), f.name",
+        " ORDER BY DATE_SUB(DATE(d.donationDate), INTERVAL DAYOFWEEK(d.donationDate)-1 DAY), f.name"
       ]
     }
   ],

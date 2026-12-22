@@ -2,6 +2,7 @@ import { NotificationService } from "../../../shared/helpers/NotificationService
 import { Environment } from "../../../shared/helpers/Environment.js";
 import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
 import { Task } from "../models/index.js";
+import { DueDateHelper } from "./DueDateHelper.js";
 
 interface Requester {
   churchId: string;
@@ -56,8 +57,7 @@ export class AccountDeletionHelper {
 
     const [group, person] = await Promise.all([gateway.loadGroup(au.churchId, groupId), gateway.loadPerson(au.churchId, au.personId)]);
     const displayName = person?.displayName || [au.firstName, au.lastName].filter(Boolean).join(" ") || "Member";
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + this.dueDays);
+    const dueDate = await DueDateHelper.inDays(au.churchId, this.dueDays);
 
     task.id = undefined;
     task.churchId = au.churchId;

@@ -48,6 +48,8 @@ const result = spawnSync(process.execPath, [
   "--disable-warning=ExperimentalWarning",
   "--test",
   ...flags,
-  ...files
+  // All the names together are too long for a Windows command line, so node finds them itself.
+  ...(filters.length === 0 ? ["src/**/*.test.ts", "src/**/*.spec.ts"] : files)
 ], { cwd: root, stdio: "inherit" });
+if (result.error) console.error("The tests did not start:", result.error.message);
 process.exit(result.status ?? 1);

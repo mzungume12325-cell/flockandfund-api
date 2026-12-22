@@ -40,7 +40,7 @@ export type DonationRow = Donation & {
   gatewayMessage?: string | null;
 };
 
-// loadSummary's week comes from STR_TO_DATE, so MySQL returns a DATE.
+// loadSummary's week is the Sunday on or before the gift; MySQL returns a DATE.
 export interface DonationWeekRow {
   week: Date | string;
   fundName: string;

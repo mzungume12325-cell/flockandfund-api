@@ -8,6 +8,7 @@ import { ApprovalHelper } from "../helpers/ApprovalHelper.js";
 import { Conflict, ConflictHelper } from "../helpers/ConflictHelper.js";
 import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
 import { decisionMessage } from "../helpers/DecisionMessage.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { NotificationService } from "../../../shared/helpers/NotificationService.js";
 
 interface ApproveBody {
@@ -62,7 +63,7 @@ export class EventBookingController extends ContentBaseController {
         const groupIds = await this.loadRequesterGroupIds(au.churchId, au.personId);
         pending = pending.filter((row) => groupIds.includes(row.roomId ? row.roomApprovalGroupId : row.resourceApprovalGroupId));
       }
-      const timeZone = (await getMembershipModuleGateway().loadChurch(au.churchId))?.timeZone;
+      const timeZone = await ChurchClock.zone(au.churchId);
       for (const row of pending) row.conflicts = await this.computeConflicts(au.churchId, row, timeZone);
       return pending;
     });

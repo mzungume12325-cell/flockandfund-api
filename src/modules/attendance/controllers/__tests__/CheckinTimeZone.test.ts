@@ -1,4 +1,4 @@
-/** Issues #1300 and #1302: the check-in window is measured in the service's campus zone, then the church zone, then New York. */
+/** Issues #1300 and #1302: the check-in window is measured in the service's campus zone, then the church zone, then the first campus zone. */
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";

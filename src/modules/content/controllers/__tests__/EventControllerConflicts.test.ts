@@ -14,7 +14,7 @@ const ConflictHelper = {
 };
 const IcsHelper = { parseEvents: mock.fn() };
 const WebhookDispatcher = { emit: mock.fn() };
-const mockGateway = { loadChurch: mock.fn() };
+const mockGateway = { loadChurch: mock.fn(), loadCampusTimeZone: mock.fn(async (): Promise<string | null> => null) };
 const NotificationService = { createNotifications: mock.fn() };
 // jest.clearAllMocks(): every mock's recorded calls.
 const allMocks = [

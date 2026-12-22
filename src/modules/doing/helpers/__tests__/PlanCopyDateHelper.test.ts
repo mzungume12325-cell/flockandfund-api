@@ -20,6 +20,18 @@ describe("PlanCopyDateHelper.shiftTime", () => {
     });
   }
 
+  const clockChanges = [
+    { name: "from daylight time into November", oldDate: "2026-10-25", newDate: "2026-11-01", time: "2026-10-25T15:00:00Z", expected: "2026-11-01T16:00:00.000Z" },
+    { name: "from standard time into March", oldDate: "2027-03-07", newDate: "2027-03-14", time: "2027-03-07T16:00:00Z", expected: "2027-03-14T15:00:00.000Z" },
+    { name: "an evening time stored on the next UTC day", oldDate: "2026-10-28", newDate: "2026-11-04", time: "2026-10-29T00:00:00Z", expected: "2026-11-05T01:00:00.000Z" }
+  ];
+  for (const c of clockChanges) {
+    it(`keeps the church's clock time across a clock change: ${c.name}`, () => {
+      const result = PlanCopyDateHelper.shiftTime(new Date(c.time), new Date(c.newDate + "T18:00:00Z"), new Date(c.oldDate + "T00:00:00Z"), "America/Chicago");
+      assert.equal(result.toISOString(), c.expected);
+    });
+  }
+
   it("does not drift when each repeated plan is copied from the one before (Central)", () => {
     let oldDate = "2026-12-12";
     let time = new Date("2026-12-12T15:00:00Z");

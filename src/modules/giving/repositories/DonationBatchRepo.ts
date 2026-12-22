@@ -4,6 +4,7 @@ import { getDb } from "../db/index.js";
 import { UniqueIdHelper } from "@churchapps/apihelper";
 import { DateHelper } from "../../../shared/helpers/DateHelper.js";
 import { DonationBatch } from "../models/index.js";
+import { GiftDay } from "../helpers/GiftDay.js";
 
 @injectable()
 export class DonationBatchRepo {
@@ -63,7 +64,7 @@ export class DonationBatchRepo {
       .executeTakeFirst()) ?? null;
     if (data) return this.convertToModel(churchId, data);
     else {
-      const batch: DonationBatch = { churchId, name: "Online Donation", batchDate: new Date() };
+      const batch: DonationBatch = { churchId, name: "Online Donation", batchDate: await GiftDay.of(churchId, Date.now()) };
       await this.save(batch);
       return batch;
     }

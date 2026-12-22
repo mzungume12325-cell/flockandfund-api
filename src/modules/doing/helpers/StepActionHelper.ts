@@ -9,6 +9,7 @@ import { Environment } from "../../../shared/helpers/Environment.js";
 import { AssignmentWorkflowHelper } from "./AssignmentWorkflowHelper.js";
 import { WorkflowHelper } from "./WorkflowHelper.js";
 import { DonationMergeHelper } from "./DonationMergeHelper.js";
+import { DueDateHelper } from "./DueDateHelper.js";
 import { ActionCursor, CardData, HistoryEntry, StepActionConfig } from "./CardData.js";
 
 // Runs a step's on-enter actions (best-effort). A "delay" parks the card and saves a
@@ -293,7 +294,7 @@ export class StepActionHelper {
       assignedToLabel: config.assignedToLabel,
       title: config.title,
       status: "Open",
-      dueDate: config.dueDays ? DateHelper.addDays(new Date(), Number(config.dueDays)) : undefined,
+      dueDate: config.dueDays ? await DueDateHelper.inDays(task.churchId, Number(config.dueDays)) : undefined,
       data: JSON.stringify({ description: config.description, assignment: this.parseData(task).assignment, parentCardId: task.id, ...(task.assignmentId ? { history: [{ date: new Date().toISOString(), message: "Created by serving confirmation workflow" }] } : {}) })
     });
     this.appendHistory(task, `Task created: ${config.title} (${child.id || ""})`);

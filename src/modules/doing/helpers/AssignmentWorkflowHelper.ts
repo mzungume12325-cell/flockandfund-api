@@ -3,6 +3,7 @@ import { Repos } from "../repositories/index.js";
 import { RepoManager } from "../../../shared/infrastructure/index.js";
 import { getMembershipModuleGateway, getMessagingModuleGateway } from "../../../shared/modules/index.js";
 import { DateHelper } from "../../../shared/helpers/DateHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { ScreenScheduleHelper } from "./ScreenScheduleHelper.js";
 import { NotificationService } from "../../../shared/helpers/NotificationService.js";
 import { WorkflowHelper } from "./WorkflowHelper.js";
@@ -142,8 +143,7 @@ export class AssignmentWorkflowHelper {
     const relevant = position ? times.filter((t) => position.categoryName && typeof t.teams === "string" && t.teams.indexOf(position.categoryName) > -1) : times;
     const boundaries = relevant.map((t) => new Date(t.endTime || t.startTime).getTime()).filter(Number.isFinite);
     if (boundaries.length) return new Date(Math.max(...boundaries));
-    const church = await getMembershipModuleGateway().loadChurch(churchId);
-    const zone = ScreenScheduleHelper.validTimeZone(church?.timeZone);
+    const zone = await ChurchClock.zone(churchId);
     const date = DateHelper.toMysqlDateOnly(plan.serviceDate);
     if (!date) return new Date(0);
     const [year, month, day] = date.split("-").map(Number);

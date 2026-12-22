@@ -1,3 +1,5 @@
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
+
 interface ParsedIcsEvent {
   title?: string;
   description?: string;
@@ -53,19 +55,46 @@ export class IcsHelper {
     const ev: ParsedIcsEvent = {};
     const dtStart = props["DTSTART"];
     if (dtStart) {
-      ev.allDay = dtStart.params.toUpperCase().includes("VALUE=DATE") || /^\d{8}$/.test(dtStart.value);
+      ev.allDay = this.isDateOnly(dtStart.value);
       ev.start = this.parseDate(dtStart.value, [this.getTzid(dtStart.params), defaultTimeZone]);
     }
     const dtEnd = props["DTEND"];
-    if (dtEnd) ev.end = this.parseDate(dtEnd.value, [this.getTzid(dtEnd.params), defaultTimeZone]);
+    if (ev.allDay) ev.end = this.parseDate(this.lastDay(dtStart.value, dtEnd?.value, props["DURATION"]?.value), [this.getTzid(dtStart.params), defaultTimeZone], [23, 59]);
+    else if (dtEnd) ev.end = this.parseDate(dtEnd.value, [this.getTzid(dtEnd.params), defaultTimeZone]);
     else if (props["DURATION"] && ev.start) ev.end = new Date(ev.start.getTime() + this.parseDuration(props["DURATION"].value));
-    else if (ev.start) ev.end = new Date(ev.start.getTime() + (ev.allDay ? 24 * 60 * 60 * 1000 : 60 * 60 * 1000));
+    else if (ev.start) ev.end = new Date(ev.start.getTime() + 60 * 60 * 1000);
 
     if (props["SUMMARY"]) ev.title = this.unescapeText(props["SUMMARY"].value);
     if (props["DESCRIPTION"]) ev.description = this.unescapeText(props["DESCRIPTION"].value);
     if (props["LOCATION"]) ev.location = this.unescapeText(props["LOCATION"].value).slice(0, 255);
-    if (props["RRULE"]) ev.recurrenceRule = props["RRULE"].value;
+    // An all-day series names its last day itself, whatever time follows it.
+    if (props["RRULE"] && ev.allDay) ev.recurrenceRule = props["RRULE"].value.replace(/UNTIL=(\d{8})(?:T\d{6}Z?)?/i, "UNTIL=$1T235959Z");
+    else if (props["RRULE"]) ev.recurrenceRule = this.wallClockUntil(props["RRULE"].value, ChurchClock.pick(this.getTzid(dtStart?.params ?? ""), defaultTimeZone));
     return ev;
+  }
+
+  // A file's UNTIL is a true moment, which for an evening series is already the next day in UTC. We store it as the last
+  // day on the church's clock (see RecurrenceHelper).
+  private static wallClockUntil(rule: string, zone: string): string {
+    return rule.replace(/UNTIL=(\d{8}T\d{6}Z)/i, (whole, value: string) => {
+      const at = this.parseDate(value);
+      return at ? `UNTIL=${ChurchClock.day(zone, at).replace(/-/g, "")}T235959Z` : whole;
+    });
+  }
+
+  private static isDateOnly(value: string): boolean {
+    return /^\d{8}$/.test(value);
+  }
+
+  // Our all-day events run from 00:00 to 23:59 of their last day, while a calendar file names the day after it. Some files
+  // name the start day itself; the event still lasts that day.
+  private static lastDay(start: string, end?: string, duration?: string): string {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const time = (value: string) => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(4, 6)) - 1, Number(value.slice(6, 8)));
+    let after = time(start) + dayMs;
+    if (end && /^\d{8}/.test(end)) after = time(end);
+    else if (duration) after = time(start) + this.parseDuration(duration);
+    return new Date(Math.max(after - dayMs, time(start))).toISOString().slice(0, 10).replace(/-/g, "");
   }
 
   private static getTzid(params: string): string | undefined {
@@ -73,9 +102,9 @@ export class IcsHelper {
     return match ? match[1] : undefined;
   }
 
-  private static parseDate(value: string, timeZones: string[] = []): Date | undefined {
-    const dateOnly = value.match(/^(\d{4})(\d{2})(\d{2})$/);
-    if (dateOnly) return new Date(parseInt(dateOnly[1], 10), parseInt(dateOnly[2], 10) - 1, parseInt(dateOnly[3], 10));
+  // A date without a time is that day on the church's clock, at midnight unless another [hour, minute] is given.
+  private static parseDate(value: string, timeZones: string[] = [], dateOnlyTime = [0, 0]): Date | undefined {
+    if (this.isDateOnly(value)) value += `T${dateOnlyTime.map((n) => String(n).padStart(2, "0")).join("")}00`;
     const dateTime = value.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/);
     if (!dateTime) return undefined;
     const parts = dateTime.slice(1, 7).map((p) => parseInt(p, 10));

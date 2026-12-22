@@ -1,6 +1,5 @@
 import * as rrulePkg from "rrule";
 import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
-import { TimezoneHelper } from "../../messaging/helpers/TimezoneHelper.js";
 
 // rrule ships CJS: under Node ESM only the default export is visible, while
 // Jest's CJS transform exposes the named exports. Resolve both shapes.
@@ -25,7 +24,7 @@ export interface Occurrence {
 // Wednesday 7 PM Chicago event on Thursday; pass the zone for anything a church will see or be warned about.
 export class RecurrenceHelper {
   public static getOccurrences(event: OccurrenceSource, windowStart: Date, windowEnd: Date, max = 200, timeZone?: string): Occurrence[] {
-    const tz = TimezoneHelper.usable(timeZone);
+    const tz = ChurchClock.usable(timeZone);
     const start = new Date(event.start);
     const end = new Date(event.end);
     const duration = Math.max(end.getTime() - start.getTime(), 0);
@@ -49,7 +48,9 @@ export class RecurrenceHelper {
     // No editor offers repeats more often than daily; walking hours, minutes or seconds from dtstart costs seconds of CPU per read.
     if (rule.options.freq > RRule.DAILY) return start < windowEnd && end > windowStart ? [{ start, end }] : [];
 
-    const dates = rule.between(this.toFakeUtc(windowStart, tz), this.toFakeUtc(windowEnd, tz), true, (_d, i) => i < max);
+    // A meeting already under way when the window opens counts too, as for a one-time event.
+    const from = new Date(windowStart.getTime() - duration);
+    const dates = rule.between(this.toFakeUtc(from, tz), this.toFakeUtc(windowEnd, tz), true, (_d, i) => i < max);
     const occurrences = dates.map((d) => {
       if (tz) {
         const zoned = this.fromFakeUtc(d, tz);
@@ -59,7 +60,8 @@ export class RecurrenceHelper {
       local.setHours(start.getHours(), start.getMinutes(), start.getSeconds(), 0);
       return { start: local, end: new Date(local.getTime() + duration) };
     });
-    return this.withoutExceptions(occurrences, event.exceptionDates, tz);
+    const inWindow = occurrences.filter((o) => o.end > windowStart || o.start >= windowStart);
+    return this.withoutExceptions(inWindow, event.exceptionDates, tz);
   }
 
   private static calendarDateKey(d: Date | string, tz?: string) {

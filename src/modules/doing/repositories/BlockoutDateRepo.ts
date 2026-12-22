@@ -60,8 +60,10 @@ export class BlockoutDateRepo {
     return getDb().selectFrom("blockoutDates").selectAll().where("churchId", "=", churchId).where("personId", "=", personId).execute();
   }
 
+  // endDate is a whole day and the database's day runs ahead of the church's, so keep one extra day;
+  // callers compare the real dates themselves.
   public async loadUpcoming(churchId: string) {
-    return getDb().selectFrom("blockoutDates").selectAll().where("churchId", "=", churchId).where("endDate", ">", sql<Date>`NOW()`).execute();
+    return getDb().selectFrom("blockoutDates").selectAll().where("churchId", "=", churchId).where("endDate", ">=", sql<Date>`DATE_SUB(CURDATE(), INTERVAL 1 DAY)`).execute();
   }
 
   public convertToModel(_churchId: string, data: BlockoutDate) {

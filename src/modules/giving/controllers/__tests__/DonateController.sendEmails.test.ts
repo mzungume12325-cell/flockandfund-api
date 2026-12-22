@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it, mock } from "node:test";
 
 const sendTransactionalMock = mock.fn(async (..._args: unknown[]): Promise<void> => undefined);
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../GivingBaseController.js", { exports: { GivingBaseController: class {} } });
 mock.module("../../../../shared/helpers/Permissions.js", { exports: { Permissions: { donations: { edit: "donationsEdit" } } } });
 mock.module("../../../../shared/helpers/Environment.js", { exports: { Environment: { supportEmail: "support@flockandfund.com", appEnv: "prod" } } });

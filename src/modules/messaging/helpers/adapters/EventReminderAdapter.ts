@@ -1,6 +1,6 @@
 import { RepoManager } from "../../../../shared/infrastructure/RepoManager.js";
 import { getContentModuleGateway } from "../../../../shared/modules/ContentModuleGateway.js";
-import { singleDateOccurrence } from "../../../../shared/helpers/CivilDate.js";
+import { singleDateOccurrence, zonedOccurrence } from "../../../../shared/helpers/CivilDate.js";
 import { ContentRepos, ForeignEventRow, MembershipRepos } from "../ForeignRepos.js";
 import { ReminderAdapter, ReminderOccurrenceInfo, ReminderRecipient } from "../ReminderAdapter.js";
 
@@ -33,10 +33,12 @@ export const EventReminderAdapter: ReminderAdapter<ForeignEventRow> = {
     return event;
   },
 
-  async getOccurrences(entity: ForeignEventRow, from: Date, to: Date): Promise<ReminderOccurrenceInfo[]> {
+  async getOccurrences(entity: ForeignEventRow, from: Date, to: Date, timeZone?: string): Promise<ReminderOccurrenceInfo[]> {
     // Recurrence expansion stays in content (via the gateway) to respect module boundaries.
-    if (entity.recurrenceRule) return getContentModuleGateway().expandEventOccurrences(entity, from, to);
-    return singleDateOccurrence(entity.start, from, to);
+    if (entity.recurrenceRule) return getContentModuleGateway().expandEventOccurrences(entity, from, to, timeZone);
+    const single = singleDateOccurrence(entity.start, from, to);
+    if (!timeZone) return single;
+    return single.map((o) => ({ ...zonedOccurrence(new Date(entity.start), timeZone), formerISO: o.startLocalISO }));
   },
 
   async loadRecipients(churchId: string, entity: ForeignEventRow, _occLocalISO: string, recipientMode: string): Promise<ReminderRecipient[]> {

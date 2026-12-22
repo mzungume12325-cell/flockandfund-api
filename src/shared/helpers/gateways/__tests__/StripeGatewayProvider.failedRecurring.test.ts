@@ -7,6 +7,7 @@ import { assertCalledWith } from "../../../../__tests__/assertHelpers.js";
 type AnyFn = (...args: any[]) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
 // Mock the stripe constructor so the invoice calls can be inspected.
 const Stripe = mock.fn<AnyFn>();
+mock.module("../../../modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("stripe", { exports: { default: Stripe } });
 // Stub Environment for unit isolation.
 mock.module("../../Environment.js", { exports: { Environment: { membershipApi: "http://test" } } });

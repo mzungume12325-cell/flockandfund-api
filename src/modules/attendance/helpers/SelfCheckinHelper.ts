@@ -6,17 +6,6 @@ export class SelfCheckinHelper {
     return Buffer.isBuffer(value) && value.length > 0 && value[0] === 1;
   }
 
-  // The member's own calendar day (YYYY-MM-DD), so an evening rehearsal is not filed under tomorrow.
-  // Only a day next to the server's own date is taken; anything else falls back to the server's date.
-  static day(requested: unknown, now: Date = new Date()): string {
-    const today = now.toISOString().slice(0, 10);
-    if (typeof requested !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(requested)) return today;
-    const asked = Date.parse(requested + "T00:00:00Z");
-    if (Number.isNaN(asked)) return today;
-    const apart = Math.abs(asked - Date.parse(today + "T00:00:00Z")) / 86400000;
-    return apart <= 1 ? requested : today;
-  }
-
   // Sunday to Saturday around the given day.
   static week(day: string): { from: string; to: string } {
     const d = new Date(day + "T00:00:00Z");

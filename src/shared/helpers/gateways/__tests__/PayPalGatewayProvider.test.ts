@@ -3,6 +3,7 @@ import { afterEach, describe, it, mock } from "node:test";
 import type { GatewayConfig } from "../IGatewayProvider.js";
 import type { Donation, FundDonation } from "../../../../modules/giving/models/index.js";
 
+mock.module("../../../modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../../Environment.js", { exports: { Environment: { membershipApi: "http://test", apiEnv: "dev" } } });
 
 const { PayPalHelper } = await import("../../PayPalHelper.js");

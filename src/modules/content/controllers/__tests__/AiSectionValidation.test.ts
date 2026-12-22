@@ -1,11 +1,15 @@
 // Guards AI-generated sections with new element types (iconFeature, gallery, testimonial, etc.) against catalog contract violations.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 
 // Jest mapped "@current-element-catalog" to the workspace-built catalog (<rootDir>/../Packages/helpers/dist/ElementTypes.js); load that same file.
-const catalogPath = path.resolve(import.meta.dirname, "../../../../../../Packages/helpers/dist/ElementTypes.js");
+// The workspace is only there on some machines; otherwise use the catalog in the installed package.
+const catalogPath = ["../../../../../../Packages/helpers/dist/ElementTypes.js", "../../../../../node_modules/@churchapps/helpers/dist/ElementTypes.js"]
+  .map((p) => path.resolve(import.meta.dirname, p))
+  .find((p) => existsSync(p))!;
 const { validateElementAnswers, ElementTypes } = await import(pathToFileURL(catalogPath).href);
 
 interface GenElement {

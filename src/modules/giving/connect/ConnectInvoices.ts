@@ -1,5 +1,6 @@
 import type { Gateway } from "../models/index.js";
 import { parseEvent } from "./ConnectWebhook.js";
+import { DateHelper } from "../../../shared/helpers/DateHelper.js";
 
 // Monthly gifts and our fee. A monthly gift is started with a flat share (application_fee_percent, the first band),
 // because that is all Stripe lets a subscription carry. Each later month Stripe first makes a draft invoice and waits
@@ -52,7 +53,10 @@ export async function onConnectEvent(body: unknown, churchId: string, gateway: G
     const { ConnectService, gatewayKey } = await import("./ConnectService.js");
     const key = gatewayKey(gateway);
     if (!isConnectKey(key)) return;
-    const fee = await setMonthlyGiftFee(body, ConnectPlatform.clientForKey(key) as unknown as InvoiceClient, (cents) => ConnectService.feeCents(churchId, cents, "card"));
+    // The band goes by the month the gift is filed in, which for a renewal at midnight UTC on the 1st is not yet the church's.
+    const { GiftDay } = await import("../helpers/GiftDay.js");
+    const day = DateHelper.toMysqlDateOnly(await GiftDay.ofStripe(churchId, parseEvent(body)?.data?.object ?? {}))!;
+    const fee = await setMonthlyGiftFee(body, ConnectPlatform.clientForKey(key) as unknown as InvoiceClient, (cents) => ConnectService.feeCents(churchId, cents, "card", day));
     if (fee !== null) console.log(`[connect] monthly gift invoice for church ${churchId}: fee set to ${fee}¢`);
   } catch (err) {
     console.error("[connect] could not set the fee on a monthly gift's invoice:", (err as Error)?.message);

@@ -5,15 +5,19 @@ import { ReminderAdapter, ReminderAdapterRegistry, ReminderEntity } from "./Remi
 import { TimezoneHelper } from "./TimezoneHelper.js";
 import { NotificationHelper, CreateNotificationOptions } from "./NotificationHelper.js";
 import { PreferenceGateHelper } from "./PreferenceGateHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { getMembershipModuleGateway } from "../../../shared/modules/MembershipModuleGateway.js";
 import { getMessagingModuleGateway } from "../../../shared/modules/MessagingModuleGateway.js";
 
 const HORIZON_DAYS = 14;
 const MAX_OFFSET_MIN = HORIZON_DAYS * 24 * 60;
-const DEFAULT_TZ = "America/New_York";
+const DAY_MS = 24 * 60 * 60000;
 const MAX_SCAN_ATTEMPTS = 3;
 const SMS_MAX = 160;
 const SMS_OPT_OUT = " Reply STOP to opt out.";
+
+// A row to queue, with the key it would have had before events moved to the church's clock.
+interface PlannedReminder { row: ReminderOccurrence; formerISO?: string; formerKey?: string }
 
 export interface DispatchResult { recipients: number; textsSent: number; textsSkipped: number }
 
@@ -39,11 +43,7 @@ export class ReminderEngine {
 
   private static async churchTimeZone(churchId: string, cache?: Map<string, string>): Promise<string> {
     if (cache?.has(churchId)) return cache.get(churchId)!;
-    let tz = DEFAULT_TZ;
-    try {
-      const church = await getMembershipModuleGateway().loadChurch(churchId);
-      if (church?.timeZone) tz = church.timeZone;
-    } catch { /* fall back to default */ }
+    const tz = await ChurchClock.zone(churchId);
     cache?.set(churchId, tz);
     return tz;
   }
@@ -56,7 +56,7 @@ export class ReminderEngine {
     const adapter = ReminderAdapterRegistry.get(def.entityType || "");
     if (!adapter) return 0;
 
-    const tz = def.timeZone || (await this.churchTimeZone(def.churchId!, tzCache));
+    const tz = TimezoneHelper.usable(def.timeZone) || (await this.churchTimeZone(def.churchId!, tzCache));
     const horizon = new Date(now.getTime() + HORIZON_DAYS * 24 * 60 * 60000);
 
     if (def.entityId) {
@@ -77,28 +77,76 @@ export class ReminderEngine {
 
   // Entity-level keys stay stable (`${defId}:${occISO}:${offset}`); scope rows namespace by entity id so occurrences never collide.
   private static async materialize(def: ReminderDefinition, adapter: ReminderAdapter, entity: ReminderEntity, entityId: string, now: Date, horizon: Date, tz: string, scoped: boolean): Promise<number> {
-    const occurrences = await adapter.getOccurrences(entity, now, horizon);
+    // From a day back: a plan is dated midnight UTC and an all-day event midnight local, so on the day itself both look
+    // over while their "day of" reminder is still to come. Send times already past are skipped below.
+    const occurrences = await adapter.getOccurrences(entity, new Date(now.getTime() - DAY_MS), horizon, tz);
     const offsets = this.parseOffsets(def.offsets);
     const sendLocalTime = def.sendLocalTime || "09:00:00";
+    const keyFor = (iso: string, offsetMin: number) => (scoped ? `${def.id}:${entityId}:${iso}:${offsetMin}` : `${def.id}:${iso}:${offsetMin}`);
+    const planned: PlannedReminder[] = occurrences.flatMap((occ) => offsets.map((offsetMin) => ({
+      row: {
+        churchId: def.churchId,
+        definitionId: def.id,
+        entityType: def.entityType,
+        entityId,
+        category: def.category,
+        message: def.message,
+        occurrenceKey: keyFor(occ.startLocalISO, offsetMin),
+        occLocalISO: occ.startLocalISO,
+        fireAt: TimezoneHelper.computeFireAt(occ.startLocalDate, sendLocalTime, offsetMin, tz)
+      },
+      formerISO: occ.formerISO,
+      formerKey: occ.formerISO ? keyFor(occ.formerISO, offsetMin) : undefined
+    })));
+    if (def.entityType === "event" && !scoped) return this.materializeEvent(def.id!, planned, now, tz);
+
     let written = 0;
-    for (const occ of occurrences) {
-      for (const offsetMin of offsets) {
-        const fireAt = TimezoneHelper.computeFireAt(occ.startLocalDate, sendLocalTime, offsetMin, tz);
-        if (fireAt.getTime() < now.getTime()) continue; // never fire a past occurrence
-        await this.repos.reminderOccurrence.upsert({
-          churchId: def.churchId,
-          definitionId: def.id,
-          entityType: def.entityType,
-          entityId,
-          category: def.category,
-          message: def.message,
-          occurrenceKey: scoped ? `${def.id}:${entityId}:${occ.startLocalISO}:${offsetMin}` : `${def.id}:${occ.startLocalISO}:${offsetMin}`,
-          occLocalISO: occ.startLocalISO,
-          fireAt
-        });
-        written++;
-      }
+    for (const { row } of planned) {
+      if (row.fireAt.getTime() < now.getTime()) continue; // never fire a past occurrence
+      await this.repos.reminderOccurrence.upsert(row);
+      written++;
     }
+    return written;
+  }
+
+  // Events used to be read on the server's UTC clock, so rows queued before that change carry other keys (and for one-time
+  // evening events, a send time a day late). Every expansion squares the queue with what the event says now:
+  // - a reminder that already went out under its former key is not queued again under the new one;
+  // - one whose right time has already gone by keeps its former, later row while the event is still ahead: late beats never;
+  // - any other future row the event no longer calls for (former keys, a deleted week) is cancelled.
+  private static async materializeEvent(definitionId: string, planned: PlannedReminder[], now: Date, tz: string): Promise<number> {
+    const repo = this.repos.reminderOccurrence;
+    const rows = await repo.loadScheduledForDefinition(definitionId, new Date(now.getTime() - 2 * DAY_MS));
+    const byKey = new Map(rows.map((r) => [r.occurrenceKey, r]));
+    const isFuture = (d: Date) => new Date(d).getTime() > now.getTime();
+    const wanted = new Set<string>();
+    const sendTimes = new Set<number>();
+    let written = 0;
+
+    for (const { row, formerKey } of planned) {
+      if (row.fireAt.getTime() < now.getTime()) continue;
+      const former = formerKey !== row.occurrenceKey ? byKey.get(formerKey) : undefined;
+      if (former && former.status !== "cancelled" && !(former.status === "pending" && isFuture(former.fireAt))) continue; // sent, or going out now
+      await repo.upsert(row);
+      wanted.add(row.occurrenceKey);
+      sendTimes.add(row.fireAt.getTime());
+      written++;
+    }
+
+    for (const { row, formerISO, formerKey } of planned) {
+      if (row.fireAt.getTime() >= now.getTime() || !formerKey || formerKey === row.occurrenceKey) continue;
+      const former = byKey.get(formerKey);
+      if (!former || byKey.has(row.occurrenceKey) || !["pending", "cancelled"].includes(former.status) || !isFuture(former.fireAt)) continue;
+      const fireAt = new Date(former.fireAt);
+      const [day, time] = row.occLocalISO.split("T");
+      const [hour, minute] = time.split(":").map(Number);
+      if (fireAt >= ChurchClock.instant(tz, day, hour, minute) || sendTimes.has(fireAt.getTime())) continue;
+      await repo.upsert({ ...row, occurrenceKey: formerKey, occLocalISO: formerISO, fireAt });
+      wanted.add(formerKey);
+      written++;
+    }
+
+    await repo.cancelFuturePending(rows.filter((r) => r.status === "pending" && !wanted.has(r.occurrenceKey) && isFuture(r.fireAt)).map((r) => r.id));
     return written;
   }
 
@@ -205,10 +253,10 @@ export class ReminderEngine {
     if (!entity) throw new Error("Reminder target not found");
 
     const horizon = new Date(now.getTime() + HORIZON_DAYS * 24 * 60 * 60000);
-    const next = (await adapter.getOccurrences(entity, now, horizon))[0];
+    const tz = TimezoneHelper.usable(def.timeZone) || (await this.churchTimeZone(def.churchId!));
+    const next = (await adapter.getOccurrences(entity, now, horizon, tz))[0];
     let occLocalISO = next?.startLocalISO;
     if (!occLocalISO) {
-      const tz = def.timeZone || (await this.churchTimeZone(def.churchId!));
       occLocalISO = `${TimezoneHelper.localDate(now, tz)}T${def.sendLocalTime || "09:00:00"}`;
     }
 
@@ -247,6 +295,7 @@ export class ReminderEngine {
     const churchId = occ.churchId!;
     const membership = getMembershipModuleGateway();
     const church = await membership.loadChurch(churchId);
+    const churchTimeZone = await this.churchTimeZone(churchId);
     const prefs = ((await this.repos.notificationPreference.loadByPersonIds(personIds)) || []).filter((p) => p.churchId === churchId);
     const overrides = ((await this.repos.notificationPreferenceOverride.loadByPersonIds(personIds)) || []).filter((o) => o.churchId === churchId);
     const body = this.smsBody(church?.name || "", message);
@@ -257,7 +306,7 @@ export class ReminderEngine {
       let reason: string | undefined;
       try {
         const pref = prefs.find((p) => p.personId === personId);
-        const gate = PreferenceGateHelper.evaluate(churchId, personId, occ.category || "", "sms", { pref, overrides: overrides.filter((o) => o.personId === personId), churchTimeZone: church?.timeZone });
+        const gate = PreferenceGateHelper.evaluate(churchId, personId, occ.category || "", "sms", { pref, overrides: overrides.filter((o) => o.personId === personId), churchTimeZone });
         const person = gate.allow && !noProvider ? await membership.loadPerson(churchId, personId) : null;
         const phoneNumber = (person?.mobilePhone || "").trim();
         const optedOut = person?.smsOptedOut === true || person?.smsOptedOut === 1;
@@ -326,6 +375,7 @@ export class ReminderEngine {
     if (!id) return;
     if (event === "event.destroyed") await this.cancelEntity(churchId, "event", id);
     else if (event === "event.created" || event === "event.updated") await this.reExpandForEntity(churchId, "event", id);
+    else if (event === "event.exceptionsChanged") await this.reExpandForEntity(churchId, "event", id); // a week was cancelled or put back
     else if (event === "plan.destroyed") await this.cancelEntity(churchId, "plan", id);
     else if (event === "plan.updated") {
       await this.reExpandForEntity(churchId, "plan", id); // per-plan definitions

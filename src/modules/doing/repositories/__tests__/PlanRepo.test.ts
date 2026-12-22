@@ -52,7 +52,7 @@ describe("PlanRepo.loadSignupPlans", () => {
   it("left joins planTypes and drops plans whose type no longer exists", async () => {
     const { proxy, calls } = recordingDb();
     getDb.mock.mockImplementation(() => proxy);
-    await new PlanRepo().loadSignupPlans("c1");
+    await new PlanRepo().loadSignupPlans("c1", "2027-01-06");
 
     const leftJoin = calls.find((c) => c.method === "leftJoin");
     assert.equal(leftJoin?.args[0], "planTypes as pt");

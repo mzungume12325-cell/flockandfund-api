@@ -1,3 +1,4 @@
+import { ChurchClock } from "./ChurchClock.js";
 import { DateHelper } from "./DateHelper.js";
 
 // Civil-local date helpers for the reminder engine. "Civil" = the wall-clock
@@ -12,7 +13,15 @@ export const civilISO = (d: Date): string => `${civilDate(d)}T${pad(d.getHours()
 export interface CivilOccurrence {
   startLocalDate: string;
   startLocalISO: string;
+  // What startLocalISO was before events were read on the church's clock; see ReminderEngine.materializeEvent.
+  formerISO?: string;
 }
+
+// An event's start is a real moment, so its day and time are read on the church's clock.
+export const zonedOccurrence = (start: Date, tz: string): CivilOccurrence => {
+  const iso = ChurchClock.toWall(tz, start).toISOString();
+  return { startLocalDate: iso.slice(0, 10), startLocalISO: `${iso.slice(0, 16)}:00` };
+};
 
 export const singleDateOccurrence = (raw: Date | string | null | undefined, from: Date, to: Date): CivilOccurrence[] => {
   if (!raw) return [];

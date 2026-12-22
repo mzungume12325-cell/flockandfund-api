@@ -7,7 +7,7 @@ import type { Event } from "../../models/index.js";
 import { assertCalledWith, callArgs } from "../../../../__tests__/assertHelpers.js";
 
 const CalendarHelper = { addExceptionDates: mock.fn(async (events: Event[]) => { events.forEach((e) => { e.exceptionDates = [new Date("2026-09-06T10:00:00Z")]; }); }) };
-const mockGateway = { loadGroupMembersForPerson: mock.fn(async () => [{ groupId: "g1" }, { groupId: "g2" }]), loadActiveGroupIds: mock.fn(async (_c: string, ids: string[]) => ids) };
+const mockGateway = { loadChurch: mock.fn(async () => ({ timeZone: "America/Chicago" })), loadCampusTimeZone: mock.fn(async (): Promise<string | null> => null), loadGroupMembersForPerson: mock.fn(async () => [{ groupId: "g1" }, { groupId: "g2" }]), loadActiveGroupIds: mock.fn(async (_c: string, ids: string[]) => ids) };
 mock.module("../ContentBaseController.js", { exports: { ContentBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
 mock.module("../../helpers/index.js", {
   exports: {
@@ -47,7 +47,9 @@ describe("EventController.subscribe ICS", () => {
     assertNotCalledWith(res.status, 500);
     const body = res.send.mock.calls[0].arguments[0];
     assert.ok(body.includes("BEGIN:VEVENT"));
-    assert.ok(body.includes("EXDATE"));
+    // A repeating event carries the church zone, so BYDAY means the church's Sunday.
+    assert.ok(body.includes("DTSTART;TZID=America/Chicago:20260823T050000"));
+    assert.ok(body.includes("EXDATE;TZID=America/Chicago:20260906T050000"));
   });
 
   it("omits EXDATE for events without exception dates", async () => {

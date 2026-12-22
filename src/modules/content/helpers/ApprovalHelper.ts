@@ -1,6 +1,7 @@
 import { Repos } from "../repositories/index.js";
 import { RepoManager } from "../../../shared/infrastructure/index.js";
 import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { Environment } from "../../../shared/helpers/Environment.js";
 import { TransactionalEmailHelper } from "../../../shared/helpers/TransactionalEmailHelper.js";
 import { RegistrationHelper } from "./RegistrationHelper.js";
@@ -61,7 +62,7 @@ export class ApprovalHelper {
       try {
         const approverIds = await getMembershipModuleGateway().loadGroupMemberPersonIds(digest.churchId, digest.approvalGroupId);
         const church = await getMembershipModuleGateway().loadChurch(digest.churchId);
-        const timeZone = church?.timeZone;
+        const timeZone = await ChurchClock.zone(digest.churchId);
         for (const personId of approverIds) {
           const person = await getMembershipModuleGateway().loadPerson(digest.churchId, personId);
           if (!person?.email) continue;

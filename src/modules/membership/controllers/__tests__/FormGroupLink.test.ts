@@ -21,7 +21,7 @@ mock.module("../../../../shared/webhooks/index.js", { exports: { WebhookDispatch
 mock.module("../../../../shared/helpers/TransactionalEmailHelper.js", { exports: { TransactionalEmailHelper: { sendTransactional: mock.fn() } } });
 mock.module("../../../../shared/helpers/NotificationService.js", { exports: { NotificationService: { createNotifications: mock.fn() } } });
 mock.module("../../../../shared/helpers/CaptchaPass.js", { exports: { CaptchaPass: { verify: () => true } } });
-mock.module("../../../../shared/modules/index.js", { exports: { getContentModuleGateway: () => contentGateway } });
+mock.module("../../../../shared/modules/index.js", { exports: { getContentModuleGateway: () => contentGateway, getMembershipModuleGateway: () => ({ loadChurch: async () => ({ id: "c1", timeZone: "America/Chicago" }), loadCampusTimeZone: async (): Promise<string | null> => null }) } });
 
 const { MembershipBaseController } = await import("../MembershipBaseController.js");
 const { FormController } = await import("../FormController.js");
@@ -187,4 +187,25 @@ describe("GET /formsubmissions/group/:groupId", () => {
     const result = (await c.getForGroup("g1", req, res)) as JsonOut;
     assert.equal(result.status, 401);
   });
+});
+
+describe("a group form's dates are whole days where the church is", () => {
+  // The staff screen saves January 10 and January 20 as noon in Chicago.
+  const dated = { ...forms.linked, id: "dated", accessStartTime: new Date("2027-01-10T18:00:00Z"), accessEndTime: new Date("2027-01-20T18:00:00Z") };
+  for (const [when, at, open] of [
+    ["11:59 PM the evening before", "2027-01-10T05:59:00Z", false],
+    ["9 AM on the first day", "2027-01-10T15:00:00Z", true],
+    ["11 PM on the last day", "2027-01-21T05:00:00Z", true],
+    ["9 AM the day after", "2027-01-21T15:00:00Z", false]
+  ] as const) {
+    it(`is ${open ? "open" : "closed"} at ${when}`, async () => {
+      mock.timers.enable({ apis: ["Date"], now: new Date(at) });
+      try {
+        const c = wire(new FormController(), au({ groupIds: ["g1"] }));
+        Object.assign((c as unknown as { repos: ReturnType<typeof repos> }).repos.form, { loadForGroup: async () => [dated] });
+        const result = (await c.getForGroup("g1", req as express.Request<{}, {}, null>, res)) as GroupFormItem[];
+        assert.deepEqual(result.map((f) => f.id), open ? ["dated"] : []);
+      } finally { mock.timers.reset(); }
+    });
+  }
 });

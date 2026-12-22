@@ -5,6 +5,7 @@ import type express from "express";
 import type { Form } from "../../models/index.js";
 
 let getDbResult: unknown;
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadChurch: async (): Promise<null> => null, loadCampusTimeZone: async (): Promise<null> => null }) } });
 mock.module("../MembershipBaseController.js", { exports: { MembershipBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
 mock.module("../../helpers/index.js", { exports: { Permissions: { forms: { admin: "formsAdmin", edit: "formsEdit" } } } });
 mock.module("../../db/index.js", { exports: { getDb: mock.fn(() => getDbResult) } });

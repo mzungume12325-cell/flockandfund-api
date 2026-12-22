@@ -1,17 +1,18 @@
 import { controller, httpPost, httpGet, requestParam, httpDelete } from "inversify-express-utils";
 import express from "express";
 import { AuthenticatedUser } from "@churchapps/apihelper";
-import * as ics from "ics";
 import { ContentBaseController } from "./ContentBaseController.js";
 import { Event, EventBooking } from "../models/index.js";
 import { CalendarHelper, HolidayHelper, Permissions } from "../helpers/index.js";
 import { ApprovalHelper } from "../helpers/ApprovalHelper.js";
 import { ConflictHelper, ProposedBooking } from "../helpers/ConflictHelper.js";
+import { IcsFeedHelper } from "../helpers/IcsFeedHelper.js";
 import { IcsHelper } from "../helpers/IcsHelper.js";
 import { EventRequestNotifier } from "../helpers/EventRequestNotifier.js";
 import { CalendarFeedTokenHelper } from "../helpers/CalendarFeedTokenHelper.js";
 import { WebhookDispatcher } from "../../../shared/webhooks/index.js";
 import { getMembershipModuleGateway } from "../../../shared/modules/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { decisionMessage } from "../helpers/DecisionMessage.js";
 import { NotificationService } from "../../../shared/helpers/NotificationService.js";
 
@@ -107,13 +108,13 @@ export class EventController extends ContentBaseController {
     return this.actionWrapperAnon(req, res, async () => {
       // authz-exempt: presence check only for the public ICS feed
       if (!req.query.churchId) return this.json({ error: "churchId required" }, 400);
-      let newEvents: ics.EventAttributes[] = [];
+      let newEvents: Event[] = [];
       if (req.query.groupId) {
         // authz-exempt: public ICS feed; churchId is the published feed identifier
         const groupEvents = await this.repos.event.loadPublicForGroup(req.query.churchId.toString(), req.query.groupId.toString());
         if (groupEvents && groupEvents.length > 0) {
           await CalendarHelper.addExceptionDates(groupEvents, this.repos);
-          newEvents = this.populateEventsForICS(groupEvents);
+          newEvents = groupEvents;
         }
       } else if (req.query.roomId) {
         // authz-exempt: public ICS feed; churchId is the published feed identifier
@@ -121,14 +122,14 @@ export class EventController extends ContentBaseController {
         if (roomEvents && roomEvents.length > 0) {
           await CalendarHelper.addExceptionDates(roomEvents, this.repos);
           const masked = roomEvents.map((e: Event) => (e.visibility === "public" ? e : { ...e, title: "Reserved", description: "", location: "" }));
-          newEvents = this.populateEventsForICS(masked);
+          newEvents = masked;
         }
       } else if (req.query.curatedCalendarId) {
         // authz-exempt: public ICS feed; churchId is the published feed identifier
         const curatedEvents = await this.repos.curatedEvent.loadForEvents(req.query.curatedCalendarId.toString(), req.query.churchId.toString());
         if (curatedEvents && curatedEvents.length > 0) {
           await CalendarHelper.addExceptionDates(curatedEvents, this.repos);
-          newEvents = this.populateEventsForICS(curatedEvents);
+          newEvents = curatedEvents;
         }
       } else if (req.query.personId) {
         // authz-exempt: personal ICS feed (#1644); the HMAC token from /subscribe/mine is the credential
@@ -143,10 +144,10 @@ export class EventController extends ContentBaseController {
         const personEvents = await this.repos.event.loadTimeline(churchId, groupIds, []);
         if (personEvents && personEvents.length > 0) {
           await CalendarHelper.addExceptionDates(personEvents, this.repos);
-          newEvents = this.populateEventsForICS(await this.dropRemovedGroupEvents(churchId, personEvents));
+          newEvents = await this.dropRemovedGroupEvents(churchId, personEvents);
         }
       }
-      const { error, value } = ics.createEvents(newEvents);
+      const { error, value } = IcsFeedHelper.create(newEvents, await ChurchClock.zone(req.query.churchId.toString())); // authz-exempt: public feed id
 
       if (error) {
         res.status(500).send("Error generating calendar.");
@@ -188,7 +189,7 @@ export class EventController extends ContentBaseController {
       const event = await this.loadPublicEvent(churchId, id);
       if (!event) return this.json({}, 404);
       await CalendarHelper.addExceptionDates([event], this.repos);
-      const { error, value } = ics.createEvents(this.populateEventsForICS([event]));
+      const { error, value } = IcsFeedHelper.create([event], await ChurchClock.zone(churchId));
       if (error) {
         res.status(500).send("Error generating calendar.");
         return;
@@ -300,9 +301,8 @@ export class EventController extends ContentBaseController {
       }
       const { windowStart, windowEnd } = ConflictHelper.computeWindow(proposed.start);
       const resourceIds = proposed.resources.map((r) => r.resourceId);
-      const church = await getMembershipModuleGateway().loadChurch(au.churchId);
-      // Without a church time zone, word the warnings in the browser's zone so they match the rest of the page.
-      const timeZone = church?.timeZone || req.body.timeZone;
+      // Repeating bookings fall on the church's days; without a church time zone the browser's is the best guess.
+      const timeZone = await this.churchZone(au.churchId, req.body.timeZone);
 
       return ConflictHelper.findConflicts(proposed, {
         windowStart,
@@ -349,11 +349,11 @@ export class EventController extends ContentBaseController {
 
   // Bulk-create events from an uploaded .ics file.
   @httpPost("/ical")
-  public async importIcal(req: express.Request<{}, {}, { ics: string; groupId: string; visibility?: string }>, res: express.Response): Promise<unknown> {
+  public async importIcal(req: express.Request<{}, {}, { ics: string; groupId: string; visibility?: string; timeZone?: string }>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {
       if (!au.checkAccess(Permissions.content.edit)) return this.json({}, 401);
       if (!req.body.ics || !req.body.groupId) return this.json({ error: "ics and groupId are required" }, 400);
-      const timeZone = (await getMembershipModuleGateway().loadChurch(au.churchId))?.timeZone;
+      const timeZone = await this.churchZone(au.churchId, req.body.timeZone);
       const parsed = IcsHelper.parseEvents(req.body.ics, timeZone).slice(0, 500);
       const result: Event[] = [];
       for (const ev of parsed) {
@@ -500,23 +500,9 @@ export class EventController extends ContentBaseController {
     return result;
   }
 
-  private populateEventsForICS(events: Event[]) {
-    const result: ics.EventAttributes[] = [];
-    events.forEach((ev: Event) => {
-      if (!ev.start) return;
-      const newEv: ics.EventAttributes = {
-        start: new Date(ev.start).getTime(),
-        end: new Date(ev.end || ev.start).getTime(),
-        title: ev.title,
-        description: ev.description || ""
-      };
-      if (ev.location) newEv.location = ev.location;
-      if (ev.recurrenceRule) newEv.recurrenceRule = ev.recurrenceRule;
-      // ics writes a bare "EXDATE:" for an empty array, which strict clients reject
-      const exclusionDates = (ev.exceptionDates || []).map((d) => new Date(d).getTime());
-      if (exclusionDates.length > 0) newEv.exclusionDates = exclusionDates;
-      result.push(newEv);
-    });
-    return result;
+  // The church's zone, its first campus's, then the browser's, then the default.
+  private async churchZone(churchId: string, browserZone?: string): Promise<string> {
+    const gateway = getMembershipModuleGateway();
+    return ChurchClock.pick((await gateway.loadChurch(churchId))?.timeZone, await gateway.loadCampusTimeZone(churchId), browserZone);
   }
 }

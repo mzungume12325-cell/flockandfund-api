@@ -65,16 +65,13 @@ describe("getCheckin template visit", () => {
   afterEach(() => mock.timers.reset());
 
   it("drops sessions for a closed service time from a visit on an earlier date", async () => {
-    const lastWeek = new Date();
-    lastWeek.setDate(lastWeek.getDate() - 7);
-    lastWeek.setHours(0, 0, 0, 0);
+    const lastWeek = new Date(2026, 9, 26);
     const result = (await makeController(lastWeek).getCheckin(req, res)) as Visit[];
     assert.deepEqual(serviceTimeIds(result), ["stMon"]);
   });
 
   it("keeps every session of today's visit", async () => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = new Date(2026, 10, 2);
     const result = (await makeController(today).getCheckin(req, res)) as Visit[];
     assert.deepEqual(serviceTimeIds(result), ["stMon", "stWed"]);
   });
@@ -97,9 +94,7 @@ describe("getCheckin template visit with a closed group", () => {
   const groupIds = (result: Visit[]) => result[0].visitSessions.map((vs) => vs.session.groupId);
 
   it("drops sessions for a closed group from a visit on an earlier date", async () => {
-    const lastWeek = new Date();
-    lastWeek.setDate(lastWeek.getDate() - 7);
-    lastWeek.setHours(0, 0, 0, 0);
+    const lastWeek = new Date(2026, 9, 26);
     const controller = makeController(lastWeek);
     controller.repos.serviceTime.loadByIds.mock.mockImplementation(async () => ([monday, { ...monday, id: "stWed" }]));
     const result = (await controller.getCheckin(req, res)) as Visit[];
@@ -107,9 +102,7 @@ describe("getCheckin template visit with a closed group", () => {
   });
 
   it("drops a closed group even when no service time is scheduled", async () => {
-    const lastWeek = new Date();
-    lastWeek.setDate(lastWeek.getDate() - 7);
-    lastWeek.setHours(0, 0, 0, 0);
+    const lastWeek = new Date(2026, 9, 26);
     const controller = makeController(lastWeek);
     controller.repos.serviceTime.loadByIds.mock.mockImplementation(async () => ([{ id: "stMon" }, { id: "stWed" }]));
     const result = (await controller.getCheckin(req, res)) as Visit[];
@@ -117,8 +110,7 @@ describe("getCheckin template visit with a closed group", () => {
   });
 
   it("keeps a closed group in today's visit", async () => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = new Date(2026, 10, 2);
     const result = (await makeController(today).getCheckin(req, res)) as Visit[];
     assert.deepEqual(groupIds(result), ["g1", "g2"]);
   });

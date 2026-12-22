@@ -27,6 +27,7 @@ mock.module("../../../../shared/modules/index.js", {
     getMembershipModuleGateway: () => ({
       loadPerson: (churchId: string, personId: string) => loadPersonMock(churchId, personId),
       loadChurch: mock.fn(async () => ({ name: "Grace", subDomain: "grace" })),
+      loadCampusTimeZone: mock.fn(async (): Promise<string | null> => null),
       loadHouseholdPeople: (churchId: string, personIds: string[]) => mockLoadHouseholdPeople(churchId, personIds),
       getOrCreateGuestPerson: mock.fn(async () => ({ personId: "guest1", householdId: "gh1", email: "guest@example.com" }))
     })
@@ -124,6 +125,15 @@ describe("register — free event", () => {
     assert.equal(processCharge.mock.callCount(), 0);
     assert.equal(result.status, "confirmed");
     assert.ok(repos.registration.atomicInsertWithCapacityCheck.mock.callCount() > 0);
+  });
+});
+
+describe("register — confirmation email", () => {
+  it("gives the event's time in Chicago, not the server's UTC, when the church has no time zone saved", async () => {
+    RegistrationHelper.sendConfirmationEmail.mock.resetCalls();
+    const { controller } = makeController();
+    await controller.register({ body: { churchId: "c1", eventId: "e1", members: [{ firstName: "A", lastName: "B" }] } } as express.Request, {} as express.Response);
+    assert.equal(RegistrationHelper.sendConfirmationEmail.mock.calls[0].arguments[5], "America/Chicago");
   });
 });
 

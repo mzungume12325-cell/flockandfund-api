@@ -7,6 +7,7 @@ import { Permissions } from "../../../shared/helpers/Permissions.js";
 import { GatewayService } from "../../../shared/helpers/GatewayService.js";
 import { ExchangeRateHelper } from "../../../shared/helpers/ExchangeRateHelper.js";
 import { BatchAccessHelper } from "../helpers/BatchAccessHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 
 @controller("/giving/donations")
 export class DonationController extends GivingBaseController {
@@ -95,7 +96,7 @@ export class DonationController extends GivingBaseController {
   @httpGet("/my/summary")
   public async getMySummary(req: express.Request<{}, {}, null>, res: express.Response): Promise<unknown> {
     return this.actionWrapper(req, res, async (au) => {
-      const year = parseInt(req.query.year?.toString() || "", 10) || new Date().getFullYear();
+      const year = parseInt(req.query.year?.toString() || "", 10) || Number(ChurchClock.day(await ChurchClock.zone(au.churchId)).slice(0, 4));
       const rows = await this.repos.donation.loadPersonYearTotals(au.churchId, au.personId, year);
       const { currency, rates } = await this.loadChurchRates(au.churchId);
       const converted = ExchangeRateHelper.convertTotals(rows.map((r) => ({ currency: r.currency, amount: Number(r.amount || 0) })), currency, rates);

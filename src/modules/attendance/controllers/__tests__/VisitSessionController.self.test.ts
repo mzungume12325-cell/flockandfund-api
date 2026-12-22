@@ -1,12 +1,14 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { describe, it, mock } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import type express from "express";
+
+process.env.TZ = "UTC"; // like the live server
 
 let group: { id: string; selfCheckin?: unknown } | null = { id: "g1", selfCheckin: true };
 mock.module("../AttendanceBaseController.js", { exports: { AttendanceBaseController: class { json(obj: unknown, status: number) { return { obj, status }; } } } });
 mock.module("../../../../shared/helpers/index.js", { exports: { Permissions: { attendance: { edit: "e", view: "v" } }, Environment: {} } });
-mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadPeople: mock.fn(async () => []) }) } });
+mock.module("../../../../shared/modules/index.js", { exports: { getMembershipModuleGateway: () => ({ loadPeople: mock.fn(async () => []), loadChurch: async () => ({ timeZone: "America/Chicago" }) }) } });
 mock.module("../../../../shared/modules/MembershipModuleGateway.js", { exports: { getMembershipModuleGateway: () => ({ loadGroup: async () => group }) } });
 mock.module("../../../../shared/webhooks/index.js", { exports: { WebhookDispatcher: { emit: mock.fn() } } });
 mock.module("axios", { exports: { default: { post: mock.fn() } } });
@@ -53,9 +55,23 @@ function makeController(groupIds: string[] = ["g1"]) {
   return { controller, repos, sessions, here };
 }
 
-const today = new Date().toISOString().slice(0, 10);
+const today = "2026-12-19";
 
 describe("VisitSessionController weekly check-in", () => {
+  // Saturday 7 PM in Chicago; already Sunday, and so next week, on the server.
+  beforeEach(() => mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20T01:00:00Z") }));
+  afterEach(() => mock.timers.reset());
+
+  it("files under the church's day and week, whatever date the phone sends", async () => {
+    group = { id: "g1", selfCheckin: true };
+    for (const date of [undefined, "2026-12-20"]) {
+      const { controller, sessions } = makeController();
+      const status = (await controller.postSelf(asReq({ body: { groupId: "g1", date } }), res)) as Status & { weekStart: string; weekEnd: string };
+      assert.equal(sessions[0].sessionDate, "2026-12-19");
+      assert.deepEqual([status.weekStart, status.weekEnd], ["2026-12-13", "2026-12-19"]);
+    }
+  });
+
   it("lets a member mark themselves here, once, with no attendance permission", async () => {
     group = { id: "g1", selfCheckin: true };
     const { controller, sessions, here } = makeController();

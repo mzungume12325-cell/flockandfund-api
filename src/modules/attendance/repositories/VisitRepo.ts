@@ -81,9 +81,9 @@ export class VisitRepo {
     return rows.rows;
   }
 
-  public async loadLastLoggedDate(churchId: string, serviceId: string, peopleIds: string[]) {
-    let result = new Date();
-    result.setHours(0, 0, 0, 0);
+  // In the "...Today" methods below, today is the church's own day (YYYY-MM-DD, see ChurchClock), never the server's.
+  public async loadLastLoggedDate(churchId: string, serviceId: string, peopleIds: string[], today: string) {
+    let result = new Date(today + "T00:00:00"); // server-local midnight, like the dates the driver returns
 
     const rows = await sql<{ visitDate: Date | null }>`SELECT max(visitDate) as visitDate FROM visits WHERE churchId=${churchId} AND serviceId = ${serviceId} AND personId IN (${sql.join(peopleIds)})`.execute(getDb());
     const data = rows.rows.length > 0 ? rows.rows[0] : null;
@@ -96,16 +96,14 @@ export class VisitRepo {
     return getDb().selectFrom("visits").selectAll().where("churchId", "=", churchId).where("id", "in", ids).execute();
   }
 
-  public async loadByCodeToday(churchId: string, code: string) {
-    const today = DateHelper.toMysqlDateOnly(new Date());
-    const rows = await sql<VisitRow>`SELECT * FROM visits WHERE churchId=${churchId} AND visitDate=${today} AND UPPER(securityCode)=UPPER(${code}) AND checkoutTime IS NULL`.execute(getDb());
+  public async loadByCodeToday(churchId: string, code: string, days: string[]) {
+    const rows = await sql<VisitRow>`SELECT * FROM visits WHERE churchId=${churchId} AND visitDate IN (${sql.join(days)}) AND UPPER(securityCode)=UPPER(${code}) AND checkoutTime IS NULL`.execute(getDb());
     return rows.rows;
   }
 
-  public async loadActiveTodayByPeople(churchId: string, personIds: string[]) {
+  public async loadActiveTodayByPeople(churchId: string, personIds: string[], days: string[]) {
     if (personIds.length === 0) return [];
-    const today = DateHelper.toMysqlDateOnly(new Date());
-    const rows = await sql<VisitRow>`SELECT * FROM visits WHERE churchId=${churchId} AND visitDate=${today} AND personId IN (${sql.join(personIds)}) AND checkoutTime IS NULL`.execute(getDb());
+    const rows = await sql<VisitRow>`SELECT * FROM visits WHERE churchId=${churchId} AND visitDate IN (${sql.join(days)}) AND personId IN (${sql.join(personIds)}) AND checkoutTime IS NULL`.execute(getDb());
     return rows.rows;
   }
 
@@ -129,7 +127,7 @@ export class VisitRepo {
     return rows.rows.map((r) => r.personId);
   }
 
-  public async loadConsecutiveWeekStreaks(churchId: string, personIds: string[]): Promise<Record<string, number>> {
+  public async loadConsecutiveWeekStreaks(churchId: string, personIds: string[], today: string): Promise<Record<string, number>> {
     if (personIds.length === 0) return {};
     const rows = await sql<{ personId: string; yw: number }>`SELECT personId, YEARWEEK(visitDate, 3) AS yw FROM visits WHERE churchId = ${churchId} AND personId IN (${sql.join(personIds)}) GROUP BY personId, yw ORDER BY personId, yw DESC`.execute(getDb());
     const data = rows.rows;
@@ -140,7 +138,7 @@ export class VisitRepo {
       byPerson[row.personId].push(row.yw);
     }
 
-    const currentYw = this.getIsoYearWeek(new Date());
+    const currentYw = this.getIsoYearWeek(today);
     const result: Record<string, number> = {};
     for (const personId of personIds) {
       const weeks = byPerson[personId] || [];
@@ -149,8 +147,8 @@ export class VisitRepo {
     return result;
   }
 
-  private getIsoYearWeek(date: Date): number {
-    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  private getIsoYearWeek(day: string): number {
+    const d = new Date(day + "T00:00:00Z");
     d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
     const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
     const weekNo = Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
@@ -205,9 +203,8 @@ export class VisitRepo {
     };
   }
 
-  public async countActiveByGroupToday(churchId: string, groupIds: string[], excludePersonIds: string[] = []): Promise<{ groupId: string; total: number; volunteers: number; guests: number }[]> {
+  public async countActiveByGroupToday(churchId: string, groupIds: string[], today: string, excludePersonIds: string[] = []): Promise<{ groupId: string; total: number; volunteers: number; guests: number }[]> {
     if (groupIds.length === 0) return [];
-    const today = DateHelper.toMysqlDateOnly(new Date());
     const excludeClause = excludePersonIds.length > 0 ? sql`AND v.personId NOT IN (${sql.join(excludePersonIds)})` : sql``;
     const rows = await sql<{ groupId: string; total: number | string | null; volunteers: number | string | null; guests: number | string | null }>`
       SELECT s.groupId AS groupId,
@@ -224,8 +221,7 @@ export class VisitRepo {
     return rows.rows.map((r) => ({ groupId: r.groupId, total: Number(r.total ?? 0), volunteers: Number(r.volunteers ?? 0), guests: Number(r.guests ?? 0) }));
   }
 
-  public async loadActiveByServiceToday(churchId: string, serviceId: string) {
-    const today = DateHelper.toMysqlDateOnly(new Date());
+  public async loadActiveByServiceToday(churchId: string, serviceId: string, today: string) {
     const rows = await sql<VisitRow>`SELECT * FROM visits WHERE churchId=${churchId} AND serviceId=${serviceId} AND visitDate=${today} AND checkoutTime IS NULL`.execute(getDb());
     return rows.rows;
   }

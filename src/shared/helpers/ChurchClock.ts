@@ -6,6 +6,11 @@ import { getMembershipModuleGateway } from "../modules/index.js";
 export class ChurchClock {
   static readonly DEFAULT_ZONE = "America/Chicago";
 
+  /** The zone when it is a real one, else undefined (stored zones are free text). */
+  static usable(zone?: string | null): string | undefined {
+    return TimezoneHelper.usable(zone);
+  }
+
   /** The first of these zones that is a real one, else the default. */
   static pick(...zones: (string | null | undefined)[]): string {
     for (const z of zones) {
@@ -17,15 +22,20 @@ export class ChurchClock {
 
   /** The church's zone, else its first campus's, else the default. Never throws: a failed lookup must not stop a gift or a check-in. */
   static async zone(churchId: string | null | undefined): Promise<string> {
-    if (!churchId) return this.DEFAULT_ZONE;
+    return (await this.savedZone(churchId)) ?? this.DEFAULT_ZONE;
+  }
+
+  /** The zone someone chose for the church or its first campus; undefined when there is none, for callers that must not pass off a guess as a fact. */
+  static async savedZone(churchId: string | null | undefined): Promise<string | undefined> {
+    if (!churchId) return undefined;
     try {
       const gateway = getMembershipModuleGateway();
       const own = TimezoneHelper.usable((await gateway.loadChurch(churchId))?.timeZone);
       if (own) return own;
-      return this.pick(await gateway.loadCampusTimeZone(churchId));
+      return TimezoneHelper.usable(await gateway.loadCampusTimeZone(churchId));
     } catch (error) {
-      console.error("ChurchClock: time zone lookup failed, using the default", error);
-      return this.DEFAULT_ZONE;
+      console.error("ChurchClock: time zone lookup failed", error);
+      return undefined;
     }
   }
 

@@ -58,8 +58,9 @@ export class AttendanceRepo {
     return rows.rows;
   }
 
+  // week is the Sunday on or before the visit, so the days before a year's first Sunday belong to December's last week.
   public async loadTrend(churchId: string, campusId: string, serviceId: string, serviceTimeId: string, groupId: string) {
-    const rows = await sql<AttendanceTrendRow>`SELECT STR_TO_DATE(concat(year(v.visitDate), ' ', week(v.visitDate, 0), ' Sunday'), '%X %V %W') AS week, count(distinct(v.id)) as visits FROM visits v LEFT JOIN visitSessions vs on vs.visitId=v.id LEFT JOIN sessions s on s.id = vs.sessionId LEFT JOIN groupServiceTimes gst on gst.groupId = s.groupId LEFT JOIN serviceTimes st on st.id = gst.serviceTimeId LEFT JOIN services ser on ser.id = st.serviceId WHERE v.churchId=${churchId} AND ${groupId} IN ('0', s.groupId) AND ${serviceTimeId} IN ('0', st.id) AND ${serviceId} IN ('0', ser.id) AND ${campusId} IN ('0', ser.campusId) GROUP BY year(v.visitDate), week(v.visitDate, 0), STR_TO_DATE(concat(year(v.visitDate), ' ', week(v.visitDate, 0), ' Sunday'), '%X %V %W') ORDER BY year(v.visitDate), week(v.visitDate, 0)`.execute(getDb());
+    const rows = await sql<AttendanceTrendRow>`SELECT DATE_SUB(DATE(v.visitDate), INTERVAL DAYOFWEEK(v.visitDate)-1 DAY) AS week, count(distinct(v.id)) as visits FROM visits v LEFT JOIN visitSessions vs on vs.visitId=v.id LEFT JOIN sessions s on s.id = vs.sessionId LEFT JOIN groupServiceTimes gst on gst.groupId = s.groupId LEFT JOIN serviceTimes st on st.id = gst.serviceTimeId LEFT JOIN services ser on ser.id = st.serviceId WHERE v.churchId=${churchId} AND ${groupId} IN ('0', s.groupId) AND ${serviceTimeId} IN ('0', st.id) AND ${serviceId} IN ('0', ser.id) AND ${campusId} IN ('0', ser.campusId) GROUP BY DATE_SUB(DATE(v.visitDate), INTERVAL DAYOFWEEK(v.visitDate)-1 DAY) ORDER BY DATE_SUB(DATE(v.visitDate), INTERVAL DAYOFWEEK(v.visitDate)-1 DAY)`.execute(getDb());
     return rows.rows;
   }
 

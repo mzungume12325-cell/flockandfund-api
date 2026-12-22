@@ -14,6 +14,7 @@ import { ContactVisibilityHelper } from "../helpers/ContactVisibilityHelper.js";
 import { MembershipStatusHelper, type MembershipStatusConfig } from "../helpers/MembershipStatusHelper.js";
 import { GuestRegistrationHelper, type GuestAddress, type GuestFieldModes, type GuestMember } from "../helpers/GuestRegistrationHelper.js";
 import { MessagingSafetyHelper, type MessagingSafetyPerson } from "../../../shared/helpers/MessagingSafetyHelper.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { PhotoDataUrl } from "../../../shared/helpers/PhotoDataUrl.js";
 
 // Body of the anonymous contact-a-group-leader email.
@@ -523,7 +524,7 @@ export class PersonController extends MembershipBaseController {
           if ((await ListRuleHelper.hiddenFields(au.churchId, fieldIds, au, this.repos)).length) return this.json({}, 403);
         }
         if (fieldConditions.length) data = await ListRuleHelper.filterByFieldConditions(au.churchId, data, fieldConditions, this.repos);
-        const timeZone = PersonConditionHelper.usesThisMonth(standardConditions) ? (await this.repos.church.loadById(au.churchId))?.timeZone : undefined;
+        const timeZone = PersonConditionHelper.usesThisMonth(standardConditions) ? await ChurchClock.zone(au.churchId) : undefined;
         data = PersonConditionHelper.apply(data, standardConditions, timeZone);
         const result = this.repos.person.convertAllToModelWithPermissions(au.churchId, data, au.checkAccess(Permissions.people.edit));
         return await this.filterPeople(result, au);

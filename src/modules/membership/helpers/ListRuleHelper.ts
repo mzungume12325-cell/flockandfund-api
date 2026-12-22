@@ -1,6 +1,7 @@
 import { List, ListRuleCondition, ListRuleGroup, SearchCondition } from "../models/index.js";
 import { Repos } from "../repositories/index.js";
 import { getAttendanceModuleGateway, getGivingModuleGateway } from "../../../shared/modules/index.js";
+import { ChurchClock } from "../../../shared/helpers/ChurchClock.js";
 import { PersonConditionHelper } from "./PersonConditionHelper.js";
 import type { Selectable } from "kysely";
 import type { AuthenticatedUser } from "@churchapps/apihelper";
@@ -260,7 +261,7 @@ export class ListRuleHelper {
   }
 
   private static async getTimeZone(ctx: EvalContext): Promise<string | undefined> {
-    if (ctx.timeZone === undefined) ctx.timeZone = (await ctx.repos.church.loadById(ctx.churchId))?.timeZone ?? null;
+    if (ctx.timeZone === undefined) ctx.timeZone = await ChurchClock.zone(ctx.churchId);
     return ctx.timeZone ?? undefined;
   }
 
