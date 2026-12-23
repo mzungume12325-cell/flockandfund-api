@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
+import { DummyDriver, Kysely, MysqlAdapter, MysqlIntrospector, MysqlQueryCompiler } from "kysely";
 
 const getDb = mock.fn<(...args: unknown[]) => unknown>();
 mock.module("../../db/index.js", { exports: { getDb } });
@@ -42,6 +43,30 @@ describe("CuratedEventRepo.loadForEvents (#1211)", () => {
     getDb.mock.mockImplementation(() => proxy);
     await new CuratedEventRepo().loadForEvents("CAL1", "c1", true);
     assert.equal(filtersPublic(calls), false);
+  });
+});
+
+// The real query text, without a database.
+const sqlFor = async (includePrivate?: boolean) => {
+  const queries: { sql: string; parameters: readonly unknown[] }[] = [];
+  const db = new Kysely<unknown>({
+    dialect: { createAdapter: () => new MysqlAdapter(), createDriver: () => new DummyDriver(), createIntrospector: (k) => new MysqlIntrospector(k), createQueryCompiler: () => new MysqlQueryCompiler() },
+    log: (e) => { queries.push({ sql: e.query.sql, parameters: e.query.parameters }); }
+  });
+  getDb.mock.mockImplementation(() => db);
+  await new CuratedEventRepo().loadForEvents("CAL1", "c1", includePrivate);
+  return queries[0];
+};
+
+describe("CuratedEventRepo.loadForEvents and event requests", () => {
+  it("leaves requests that are waiting or turned down off the public calendar", async () => {
+    const { sql, parameters } = await sqlFor();
+    assert.match(sql, /`e`\.`approvalStatus` is null or `e`\.`approvalStatus` not in \(\?, \?\)/);
+    assert.deepEqual(parameters.slice(-3), ["public", "pending", "rejected"]);
+  });
+
+  it("still shows them to staff", async () => {
+    assert.doesNotMatch((await sqlFor(true)).sql, /approvalStatus/);
   });
 });
 

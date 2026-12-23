@@ -92,7 +92,11 @@ export class CuratedEventRepo {
       ])
       .where("ce.curatedCalendarId", "=", curatedCalendarId)
       .where("ce.churchId", "=", churchId);
-    if (!includePrivate) query = query.where("e.visibility", "=", "public");
+    if (!includePrivate) {
+      // An event request still waiting for a yes, or turned down, never reaches visitors, whatever its visibility says.
+      query = query.where("e.visibility", "=", "public")
+        .where((eb) => eb.or([eb("e.approvalStatus", "is", null), eb("e.approvalStatus", "not in", ["pending", "rejected"])]));
+    }
     const rows = await query.execute();
     // An event listed on its own and through its whole group comes back once, as the group row.
     const byEvent = new Map<string, (typeof rows)[number]>();
